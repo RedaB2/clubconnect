@@ -1,10 +1,10 @@
-project_id = "clubconnect"
+project_id = "campusync"
 
 [functions.event-pass]
 verify_jwt = false
 
 [auth]
-additional_redirect_urls = ["clubconnect://auth/callback"]
+additional_redirect_urls = ["campusync://auth/callback", "clubconnect://auth/callback"]
 enable_anonymous_sign_ins = false
 
 [auth.email]
@@ -21,9 +21,9 @@ uri = "pg-functions://postgres/public/before_usc_signup"
 enabled = false
 
 [auth.email.template.confirmation]
-subject = "Verify your email for Club Connect"
+subject = "Verify your email for CampuSync"
 content_path = "./supabase/templates/sign-in.html"
 
 [auth.email.template.magic_link]
-subject = "Your Club Connect sign-in link and code"
+subject = "Your CampuSync sign-in link and code"
 content_path = "./supabase/templates/sign-in.html"

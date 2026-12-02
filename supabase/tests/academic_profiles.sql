@@ -18,6 +18,7 @@ begin
     insert into club_private.members(club_id,id,name,admin,major)
         values(first_club,person,'Returning member',true,'Design'),(second_club,person,'Returning member',false,'Design');
 
+    insert into club_private.club_owners(club_id,member_id) values(first_club,person);
     set local role authenticated;
     perform set_config('request.jwt.claims',jsonb_build_object('sub',person,'role','authenticated')::text,true);
     snapshot := public.snapshot(first_club);
@@ -35,7 +36,8 @@ begin
     perform public.save_profile(edited,second_club);
     snapshot := public.snapshot(first_club);
     assert snapshot->'members'->0->>'kind' = 'alumni' and snapshot->'members'->0->>'name' = 'Graduate';
-    assert snapshot->'members'->0->>'classStanding' is null and snapshot->>'isAdmin' = 'true';
+    assert snapshot->'members'->0->>'classStanding' is null and snapshot->>'isAdmin' = 'false' and snapshot->>'role'='owner',
+        'A graduated owner can arrange succession and no longer has student administrative access';
     -- A previous app build saves a bio without erasing the new academic fields.
     edited := ((snapshot->'members'->0) - 'graduationTerm' - 'graduationYear' - 'classStanding')
         || '{"bio":"Updated bio","kind":"student"}';
