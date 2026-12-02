@@ -19,10 +19,10 @@ begin
         (alum,alum||'@example.invalid',null,'{"provider":"email"}'),(orphan,orphan||'@dept.usc.edu',now(),'{"provider":"email"}');
     perform set_config('request.jwt.claims',jsonb_build_object('sub',owner,'role','authenticated')::text,true);
     set local role authenticated;
-    perform public.create_campus_club(c,'Application fixture A','{"name":"Organizer","graduationTerm":"spring","graduationYear":2000}');
+    perform public.create_campus_club(c,'Application fixture A',jsonb_build_object('name','Organizer','graduationTerm','spring','graduationYear',extract(year from now())::int+2,'classStanding','junior'));
     perform public.create_campus_club(closed,'Closed fixture');
     perform set_config('request.jwt.claims',jsonb_build_object('sub',outsider,'role','authenticated')::text,true);
-    perform public.create_campus_club(other,'Application fixture B','{"name":"Second organizer","graduationTerm":"spring","graduationYear":2002}');
+    perform public.create_campus_club(other,'Application fixture B',jsonb_build_object('name','Second organizer','graduationTerm','spring','graduationYear',extract(year from now())::int+2,'classStanding','junior'));
     reset role;
     update club_private.clubs set open_enrollment=false where id=closed::text;
     update club_private.clubs set about=repeat('a',450) where id=c::text;

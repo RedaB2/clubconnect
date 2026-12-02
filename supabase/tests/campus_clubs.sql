@@ -20,7 +20,7 @@ begin
     p := jsonb_build_object('name','Campus Member','graduationTerm','fall','graduationYear',extract(year from now())::integer + 2,'classStanding','junior');
     s := public.create_campus_club(campus,'Club A',p);
     assert s->'club'->>'accentHex'='#80523F' and s->'club'->>'secondaryHex'='#F0E4D9',
-        'New clubs start with the Club Connect palette';
+        'New clubs start with the CampuSync palette';
     assert (s->>'isAdmin')::boolean and s->'members'->0->>'name'='Campus Member';
     assert jsonb_array_length(s->'members')=1;
     s := public.create_campus_club(campus,'Club A',p);
@@ -31,7 +31,7 @@ begin
     begin perform public.step_down(campus::text); exception when raise_exception then failed := true; end;
     assert failed, 'A sole organizer must name a replacement';
     perform set_config('request.jwt.claims', jsonb_build_object('sub',b,'role','authenticated')::text, true);
-    s := public.enroll_student(campus::text,'Other Member','spring',2020,null);
+    s := public.enroll_student(campus::text,'Other Member','spring',extract(year from now())::int+2,'senior');
     assert not (s->>'isAdmin')::boolean;
     s := public.join_additional(second::text);
     assert not (s->>'isAdmin')::boolean and jsonb_array_length(s->'members')=2;
@@ -42,10 +42,12 @@ begin
     assert failed, 'A retry must never grant a role to a second account';
     perform set_config('request.jwt.claims', jsonb_build_object('sub',a,'role','authenticated')::text, true);
     s := public.step_down(campus::text,b);
-    assert not (s->>'isAdmin')::boolean;
+    assert s->>'role'='owner', 'The inviting owner retains control until acceptance';
     assert (public.snapshot(second::text)->>'isAdmin')::boolean, 'Other organizer role must survive';
     perform set_config('request.jwt.claims', jsonb_build_object('sub',b,'role','authenticated')::text, true);
-    assert (public.snapshot(campus::text)->>'isAdmin')::boolean, 'The successor can manage the club';
+    assert public.snapshot(campus::text)->>'role'='member', 'The invited successor must accept first';
+    perform public.respond_owner_transfer(campus::text,(public.club_governance(campus::text)->'pendingTransfer'->>'id')::uuid,true);
+    assert public.snapshot(campus::text)->>'role'='owner', 'The accepting successor owns the club';
     assert not (public.snapshot(second::text)->>'isAdmin')::boolean;
     reset role;
 end $test$;

@@ -1,4 +1,4 @@
-name: ClubConnect
+name: CampuSync
 packages:
   supabase-swift:
     url: https://github.com/supabase/supabase-swift.git
@@ -13,16 +13,16 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "6"
+    CURRENT_PROJECT_VERSION: "7"
 targets:
-  ClubConnect:
+  CampuSync:
     type: application
     platform: iOS
     dependencies:
       - package: supabase-swift
         product: Realtime
     sources:
-      - path: ClubConnect
+      - path: CampuSync
         type: syncedFolder
     settings:
       base:
@@ -31,23 +31,23 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES
-  ClubConnectUITests:
+  CampuSyncUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - path: ClubConnectUITests
+      - path: CampuSyncUITests
         type: syncedFolder
     dependencies:
-      - target: ClubConnect
+      - target: CampuSync
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.redaboutayeb.clubconnect.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.redaboutayeb.campusync.uitests
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  ClubConnect:
+  CampuSync:
     build:
       targets:
-        ClubConnect: all
+        CampuSync: all
     test:
       targets:
-        - ClubConnectUITests
+        - CampuSyncUITests

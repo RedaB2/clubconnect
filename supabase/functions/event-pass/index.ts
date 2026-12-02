@@ -9,6 +9,7 @@ interface EventPassSnapshot {
     title: string;
     startsAt: string;
     endsAt: string;
+    canceledAt?: string | null;
     location: string;
   }[];
   // The snapshot RPC restricts tickets to the calling member, including for admins.
@@ -29,7 +30,7 @@ function signingMaterial(name: string) {
 }
 
 function colors(hex: string) {
-  const fallback = "29483D";
+  const fallback = "80523F";
   const value = /^#?[0-9a-f]{6}$/i.test(hex) ? hex.replace("#", "") : fallback;
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(value.slice(i, i + 2), 16));
   const [lr, lg, lb] = [r, g, b].map((c) => {
@@ -50,6 +51,7 @@ function signPass(snapshot: EventPassSnapshot, eventID: string) {
   const event = snapshot.events.find((event) => match(event.id));
   const ticket = snapshot.tickets.find((ticket) => match(ticket.eventID));
   if (!event || !ticket) return fail("RSVP to this event to add a pass.", 404);
+  if (event.canceledAt) return fail("This event was canceled.", 410);
   if (ticket.checkedIn) {
     return fail("This ticket has already been checked in.", 409);
   }
@@ -107,6 +109,7 @@ function newPass(
     },
     {
       formatVersion: 1,
+      // This identifier matches the existing Apple signing certificate.
       passTypeIdentifier: "pass.com.redaboutayeb.clubconnect",
       teamIdentifier: "AD6Q827Z79",
       serialNumber,
@@ -130,9 +133,9 @@ function samplePass(eventID: string, ticketID: string) {
   const title = titles[eventID] ?? "Sample event ticket";
   const code = ticketID.slice(0, 8).toUpperCase();
   const pass = newPass(
-    { name: "Club Connect · Sample", accentHex: "#934A32" },
+    { name: "CampuSync · Sample", accentHex: "#80523F" },
     "sample-" + eventID + "-" + ticketID,
-    "Club Connect sample event ticket",
+    "CampuSync sample event ticket",
   );
   pass.primaryFields.push({
     key: "event",
@@ -152,6 +155,7 @@ function samplePass(eventID: string, ticketID: string) {
   });
   pass.setBarcodes({
     format: "PKBarcodeFormatQR",
+    // Existing organizer builds also need to scan these tickets.
     message: `clubconnect:ticket:1:${eventID}:${code}`,
     messageEncoding: "iso-8859-1",
     altText: code,

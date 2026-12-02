@@ -1,6 +1,6 @@
 # Joining a club
 
-A first-time member has two questions. “Is this my club?” and “What will people here see about me?” Club Connect answers both before the member joins. A link carries the club through email verification so someone who came for MENASA can find it again after creating a profile.
+A first-time member has two questions. “Is this my club?” and “What will people here see about me?” CampuSync answers both before the member joins. A link carries the club through email verification so someone who came for MENASA can find it again after creating a profile.
 
 ## Three approaches we considered
 
@@ -12,7 +12,7 @@ A first-time member has two questions. “Is this my club?” and “What will p
 
 ## The first visit
 
-A cold launch opens on Club Connect’s warm canvas. The mark and Club Connect name appear together. After a short hold, the mark accelerates outward to fill the screen and reveal the app while account restoration runs. A tap reveals the destination immediately. People using Reduce Motion or VoiceOver go directly to it. [Apple’s launch guidance](https://developer.apple.com/design/human-interface-guidelines/launching)
+A cold launch opens on CampuSync’s warm canvas. The CSync mark appears above the CampuSync name. After a short hold, the mark accelerates outward to fill the screen and reveal the app while account restoration runs. A tap reveals the destination immediately. People using Reduce Motion or VoiceOver go directly to it. [Apple’s launch guidance](https://developer.apple.com/design/human-interface-guidelines/launching)
 
 On the first ordinary visit, three swipeable pages show what someone can do in the app.
 
@@ -41,6 +41,6 @@ A pending applicant can see the club’s public identity and their request statu
 
 ## Visual choices
 
-Flighty gives the most timely information the strongest position. We use that hierarchy for names, unread messages, and event dates. Bitrig presents creations through recognizable visual previews, and Duolingo uses a consistent illustration language to make related interactions feel like one product. Here, the welcome photograph, member portraits, warm surfaces, and consistent type give People and Messages an identity of their own. The native tab bar, back gesture, search, and split navigation stay familiar. [Flighty](https://flighty.com/) · [Bitrig](https://bitrig.com/) · [Duolingo design guidelines](https://design.duolingo.com/)
+Flighty gives the most timely information the strongest position. We use that hierarchy for names, unread messages, and event dates. Bitrig presents creations through recognizable visual previews, and Duolingo uses a consistent illustration language to make related interactions feel like one product. Here, the welcome photograph, member portraits, warm ivory surfaces, and Bricolage Grotesque headings give People and Messages an identity of their own. The native tab bar, back gesture, search, and split navigation stay familiar. [Flighty](https://flighty.com/) · [Bitrig](https://bitrig.com/) · [Duolingo design guidelines](https://design.duolingo.com/)
 
 These are design decisions for the pilot. Whether members finish the flow and find an event or person they care about needs to be evaluated with actual testers.
