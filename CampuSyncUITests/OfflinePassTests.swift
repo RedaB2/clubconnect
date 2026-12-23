@@ -41,7 +41,7 @@ final class OfflinePassTests: XCTestCase {
         service.stop()
 
         app.buttons["Sign out"].tap()
-        XCTAssertTrue(app.buttons["returning-sign-in"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.textFields["account-email"].waitForExistence(timeout: 30))
         app.terminate()
 
         // The next account has no pass of its own yet and must not see the previous one.
@@ -55,7 +55,7 @@ final class OfflinePassTests: XCTestCase {
         XCTAssertFalse(app.buttons["Show member pass"].exists)
         capture("Offline launch without a saved pass")
         app.buttons["Sign out"].tap()
-        XCTAssertTrue(app.buttons["returning-sign-in"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.textFields["account-email"].waitForExistence(timeout: 30))
     }
 
     func testRefusedPassIsForgotten() throws {
@@ -74,7 +74,7 @@ final class OfflinePassTests: XCTestCase {
         launchOffline(app)
         XCTAssertFalse(app.buttons["Show member pass"].exists)
         app.buttons["Sign out"].tap()
-        XCTAssertTrue(app.buttons["returning-sign-in"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.textFields["account-email"].waitForExistence(timeout: 30))
     }
 
     func testPassOpenedDuringSlowLoadingStaysOpenUntilDone() throws {

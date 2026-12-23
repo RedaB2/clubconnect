@@ -9,7 +9,7 @@ final class FirstRunTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testThreePagesLeadToAccountChoicesAndFinishOnlyOnce() {
+    func testThreePagesLeadToWelcomeAndFinishOnlyOnce() {
         let app = firstRun()
         record("01 – First introduction page")
         app.buttons["intro-next"].tap()
@@ -23,12 +23,12 @@ final class FirstRunTests: XCTestCase {
         XCTAssertTrue(app.buttons["intro-finish"].waitForExistence(timeout: 5))
         app.buttons["intro-finish"].tap()
         assertAccountAccess(app)
-        record("08 – Account choices")
+        record("08 – Welcome")
         relaunch(app)
         assertAccountAccess(app)
     }
 
-    func testBackAndSwipeNavigationLeadToReturningSignIn() {
+    func testBackAndSwipeNavigationLeadToWelcome() {
         let app = firstRun()
         app.buttons["intro-next"].tap()
         XCTAssertTrue(app.staticTexts["intro-page-1"].waitForExistence(timeout: 5))
@@ -42,8 +42,6 @@ final class FirstRunTests: XCTestCase {
         assertAccountAccess(app)
         relaunch(app)
         assertAccountAccess(app)
-        app.buttons["returning-sign-in"].tap()
-        XCTAssertTrue(app.staticTexts["Welcome back"].waitForExistence(timeout: 5))
     }
 
     func testColdAlumniLinkBypassesAnUnfinishedIntroduction() throws {
@@ -51,9 +49,11 @@ final class FirstRunTests: XCTestCase {
         app.terminate()
         app.launchArguments = locale
         app.open(try XCTUnwrap(URL(string: "campusync://join/menasa?alumni=1")))
-        XCTAssertTrue(app.staticTexts["Reconnect with your club"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Welcome back to MENASA."].waitForExistence(timeout: 10))
         XCTAssertTrue(app.textFields["account-email"].exists)
-        XCTAssertTrue(app.staticTexts["Verify your personal email to create an alumni profile and request to join MENASA."].exists)
+        XCTAssertEqual(app.staticTexts["account-reply"].label,
+                       "Use any email. MENASA’s organizers approve you before you see members and events.")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "The title and reply can be read before typing.")
         XCTAssertFalse(app.buttons["intro-next"].exists)
     }
 
@@ -124,9 +124,10 @@ final class FirstRunTests: XCTestCase {
     }
 
     private func assertAccountAccess(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["returning-sign-in"].waitForExistence(timeout: 10))
-        XCTAssertEqual(app.buttons["usc-sign-in"].label, "USC Email")
-        XCTAssertEqual(app.buttons["alumni-sign-up"].label, "Alum")
+        XCTAssertTrue(app.textFields["account-email"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Find your people at USC."].exists)
+        XCTAssertEqual(app.staticTexts["account-reply"].label, "Students, use @usc.edu. Alumni, any email.")
+        XCTAssertEqual(app.buttons["account-send-code"].label, "Email me a code")
         XCTAssertFalse(app.buttons["intro-finish"].exists)
     }
 

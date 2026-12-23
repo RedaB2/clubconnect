@@ -48,17 +48,14 @@ final class OwnershipTransferIntegrationTests: XCTestCase {
     }
 
     private func signIn(_ app: XCUIApplication, email: String, code: String) {
-        let returning = app.buttons["returning-sign-in"]
-        XCTAssertTrue(returning.waitForExistence(timeout: 12))
-        returning.tap()
         let address = app.textFields["account-email"]
+        XCTAssertTrue(address.waitForExistence(timeout: 12))
         address.tap()
         address.typeText(email)
         app.buttons["I already have a code"].tap()
         let otp = app.textFields["account-otp"]
-        otp.tap()
+        XCTAssertTrue(otp.waitForExistence(timeout: 5))
         otp.typeText(code)
-        app.buttons["Verify email"].tap()
         XCTAssertTrue(app.tabBars.buttons["Clubs"].waitForExistence(timeout: 14))
     }
 }

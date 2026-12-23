@@ -7,57 +7,56 @@ final class OnboardingTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testWelcomeAndReturningCodeEntry() {
+    func testWelcomeAndCodeEntryForAnExistingCode() {
         let app = welcome()
         capture("Campus welcome")
-        app.buttons["usc-sign-in"].tap()
-        XCTAssertTrue(app.navigationBars["CampuSync"].exists)
-        XCTAssertTrue(app.staticTexts["Verify your USC email"].exists)
+        XCTAssertTrue(app.buttons["explore-demo"].exists)
         let email = app.textFields["account-email"]
         email.tap()
         email.typeText("member@example.org")
-        XCTAssertFalse(app.buttons["Email me a code"].isEnabled)
-        app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["returning-sign-in"].tap()
-        XCTAssertTrue(app.staticTexts["Welcome back"].exists)
-        let returningEmail = app.textFields["account-email"]
-        returningEmail.tap()
-        returningEmail.typeText("member@example.org")
+        XCTAssertFalse(app.buttons["explore-demo"].exists, "One secondary action at a time.")
         app.buttons["I already have a code"].tap()
-        XCTAssertTrue(app.staticTexts["Check your email"].exists)
-        XCTAssertFalse(app.buttons["Verify email"].isEnabled)
+        XCTAssertTrue(app.staticTexts["Check your email."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Enter the six digits we sent to member@example.org."].exists)
+        XCTAssertTrue(app.textFields["account-otp"].exists)
+        XCTAssertTrue(app.buttons["Send a new code"].exists, "Nothing was just sent, so there is nothing to wait for.")
         app.buttons["Use a different address"].tap()
-        XCTAssertEqual(app.textFields["account-email"].value as? String, "member@example.org")
+        XCTAssertTrue(email.waitForExistence(timeout: 5))
+        XCTAssertEqual(email.value as? String, "member@example.org")
     }
 
-    func testWarmAlumniInvitationOpensContextualEmailEntry() throws {
+    func testWarmAlumniInvitationChangesTheWelcome() throws {
         let app = welcome()
-        app.open(try XCTUnwrap(URL(string: "campusync://join/menasa?alumni=1")))
-        XCTAssertTrue(app.staticTexts["Reconnect with your club"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Verify your personal email to create an alumni profile and request to join MENASA."].exists)
+        try openWarmLink("campusync://join/menasa?alumni=1", in: app)
+        XCTAssertTrue(app.staticTexts["Welcome back to MENASA."].waitForExistence(timeout: 8))
+        let reply = app.staticTexts["account-reply"]
+        XCTAssertEqual(reply.label, "Use any email. MENASA’s organizers approve you before you see members and events.")
         capture("Alumni invitation")
         let email = app.textFields["account-email"]
         email.tap()
         email.typeText("alum@example.org")
-        XCTAssertTrue(app.buttons["Email me a code"].isEnabled)
-        app.open(try XCTUnwrap(URL(string: "campusync://join/menasa")))
+        wait(for: "You’re coming in as an alum. MENASA’s organizers approve you first. Still a student? Use your @usc.edu email.", on: reply)
+        try openWarmLink("campusync://join/menasa", in: app)
+        XCTAssertTrue(app.staticTexts["Join MENASA."].waitForExistence(timeout: 8))
+        XCTAssertEqual(email.value as? String, "alum@example.org")
     }
 
     // Hosted smoke checks use short-lived, mail-free fixture credentials supplied by the test runner.
     func testVerifiedCampusProfileAndReturningMember() throws {
         let fixture = try hostedFixture("CAMPUS")
         let app = welcome()
-        app.buttons["usc-sign-in"].tap()
         verify(app, email: fixture.email, code: fixture.code)
         capture("Verified first profile")
         let next = app.buttons["onboarding-continue"]
-        XCTAssertFalse(next.isEnabled)
+        next.tap()
+        XCTAssertEqual(app.staticTexts["account-reply"].label, "Add your name first.")
         enterProfile(app, year: Calendar.current.component(.year, from: .now) + 2)
-        XCTAssertFalse(next.isEnabled)
+        next.tap()
+        XCTAssertEqual(app.staticTexts["account-reply"].label, "Choose your class standing.")
         app.buttons["standing-picker"].tap()
         app.buttons["Junior"].tap()
         next.tap()
-        XCTAssertTrue(app.navigationBars["Your first club"].exists)
+        XCTAssertTrue(app.staticTexts["Pick your first club"].waitForExistence(timeout: 5))
         capture("Choose your first club")
         app.buttons["onboarding-join"].tap()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20))
@@ -75,8 +74,6 @@ final class OnboardingTests: XCTestCase {
         let secondID = try XCTUnwrap(env["CC_ONBOARDING_ALUMNI_SECOND_CLUB"])
         let reviewer = try XCTUnwrap(env["CC_ONBOARDING_REVIEW_TOKEN"])
         let app = welcome()
-        app.buttons["alumni-sign-up"].tap()
-        XCTAssertTrue(app.staticTexts["Reconnect with your club"].waitForExistence(timeout: 8))
         verify(app, email: fixture.email, code: fixture.code)
         enterProfile(app, year: 2020)
         XCTAssertFalse(app.buttons["standing-picker"].exists)
@@ -177,7 +174,6 @@ final class OnboardingTests: XCTestCase {
     func testVerifiedNonmemberCanDeleteTheirOwnAccount() throws {
         let fixture = try hostedFixture("DELETION")
         let app = welcome()
-        app.buttons["alumni-sign-up"].tap()
         verify(app, email: fixture.email, code: fixture.code)
         app.buttons["Account"].tap()
         app.buttons["Delete account"].tap()
@@ -185,7 +181,20 @@ final class OnboardingTests: XCTestCase {
         app.buttons["Delete my account"].tap()
         XCTAssertTrue(app.alerts["Account deleted"].waitForExistence(timeout: 18))
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.buttons["returning-sign-in"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["account-email"].waitForExistence(timeout: 5))
+    }
+
+    /// `XCUIApplication.open` starts the app again. This reaches the one that is already running.
+    private func openWarmLink(_ link: String, in app: XCUIApplication) throws {
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: link)))
+        let confirm = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if confirm.waitForExistence(timeout: 3) { confirm.tap() }
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+    }
+
+    private func wait(for label: String, on element: XCUIElement) {
+        let change = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [change], timeout: 5), .completed, element.label)
     }
 
     private func waitForLabel(_ text: String, on element: XCUIElement) async {
@@ -246,9 +255,8 @@ final class OnboardingTests: XCTestCase {
         field.typeText(email)
         app.buttons["I already have a code"].tap()
         let input = app.textFields["account-otp"]
-        input.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.typeText(code)
-        app.buttons["Verify email"].tap()
         XCTAssertTrue(app.textFields["onboarding-name"].waitForExistence(timeout: 20))
     }
 
@@ -268,7 +276,7 @@ final class OnboardingTests: XCTestCase {
         app.launchEnvironment["CAMPUSYNC_LOCAL_API_URL"] = ProcessInfo.processInfo.environment["CC_ONBOARDING_PROJECT_URL"]
         app.launchArguments = ["-CampuSyncFreshDemo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        XCTAssertTrue(app.buttons["usc-sign-in"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["account-email"].waitForExistence(timeout: 10))
         return app
     }
 
