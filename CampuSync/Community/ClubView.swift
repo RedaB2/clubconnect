@@ -71,6 +71,7 @@ struct ClubView: View {
                                 }
                             } label: { clubRow(entry, joined: true) }
                             .accessibilityIdentifier("select-club-" + entry.id)
+                            .clubCardRow()
                         }
                     }.listRowBackground(theme.surface)
                 }
@@ -169,31 +170,52 @@ struct ClubView: View {
     private func applyRow(_ entry: ClubListing, status: String? = nil) -> some View {
         Button { joining = entry } label: { clubRow(entry, joined: false, status: status) }
             .accessibilityIdentifier("discover-club-" + entry.id)
+            .clubCardRow()
     }
 
     private func clubRow(_ entry: ClubListing, joined: Bool, status: String? = nil) -> some View {
-        HStack(spacing: 12) {
-            ClubBadge(club: entry.club, side: 44)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(entry.club.name).font(.headline).foregroundStyle(theme.ink)
-                if joined {
-                    if entry.isAdmin, let count = entry.pendingRequestCount, count > 0 {
-                        Text(count == 1 ? "1 membership request" : "\(count) membership requests")
-                            .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent)
+        VStack(alignment: .leading, spacing: 0) {
+            ClubCover(club: entry.club)
+                .frame(height: 110)
+                .overlay(alignment: .bottomLeading) {
+                    ClubBadge(club: entry.club, side: 46)
+                        .padding(3).background(theme.surface, in: .rect(cornerRadius: 14))
+                        .offset(x: 14, y: 14)
+                }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(entry.club.name).font(BrandTypography.title2).foregroundStyle(theme.ink)
+                    Spacer()
+                    if entry.id == store.club.id {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.accent)
+                            .accessibilityLabel("Active club")
                     } else {
-                        Text(entry.isOwner == true ? "Owner" : entry.isAdmin ? "Admin" : "Member").font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
-                else if let status {
-                    Text(status).font(.subheadline).foregroundStyle(theme.accent)
-                } else if entry.club.fullName != entry.club.name {
-                    Text(entry.club.fullName).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
+                if !entry.club.about.isEmpty {
+                    Text(entry.club.about).font(.subheadline).lineLimit(2).foregroundStyle(theme.ink.opacity(0.8))
                 }
-            }
-            Spacer()
-            if entry.id == store.club.id { Image(systemName: "checkmark.circle.fill").accessibilityLabel("Active club") }
-            else { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary).accessibilityHidden(true) }
-        }.frame(minHeight: 44)
+                HStack {
+                    if let count = entry.memberCount {
+                        Text(count == 1 ? "1 member" : "\(count.formatted()) members")
+                    }
+                    if entry.isAdmin, let count = entry.pendingRequestCount, count > 0 {
+                        Text(count == 1 ? "1 membership request" : "\(count) membership requests")
+                    } else if joined {
+                        Text(entry.role.title)
+                    } else if let status {
+                        Text(status)
+                    }
+                }.font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
+            }.padding(.horizontal, 16).padding(.top, 20).padding(.bottom, 16)
+        }
+        .background(theme.surface)
+        .clipShape(.rect(cornerRadius: 20))
+        .contentShape(.rect(cornerRadius: 20))
+        .accessibilityElement(children: .combine)
+        .padding(.bottom, 10)
     }
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
@@ -274,6 +296,15 @@ private struct CurrentClubView: View {
         let upcoming = store.upcomingEvents(at: now)
         return List {
             Section { ClubIdentity(club: store.club) }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            Section {
+                NavigationLink {
+                    AnnouncementBoard(club: store.club).brandScope(store.club)
+                } label: { Label("Announcements", systemImage: "megaphone") }
+                .accessibilityIdentifier("club-announcements")
+                NavigationLink { CommunityAbout() } label: {
+                    Label("About and board", systemImage: "info.circle")
+                }.accessibilityIdentifier("club-about")
+            }.listRowBackground(theme.surface)
             Section("Upcoming events") {
                 if upcoming.isEmpty {
                     Text("No upcoming events")
@@ -320,14 +351,10 @@ private struct CurrentClubView: View {
                     Text("Member view hides the organizer tools for this club. You can switch back here.")
                 }.listRowBackground(theme.surface)
             }
-            if !store.hasOrganizerRole && (store.isClubOwner || store.catalog.first(where: { $0.id == store.club.id })?.incomingOwnership == true) {
+            if !store.hasOrganizerRole {
                 Section("Your role") {
                     Button("Club leadership") { leadership = true }
                 }.listRowBackground(theme.surface)
-            }
-            if !store.club.about.isEmpty {
-                Section("About the club") { Text(store.club.about).textSelection(.enabled) }
-                    .listRowBackground(theme.surface)
             }
             Section("Community") {
                 LabeledContent("Students", value: String(store.members.filter { $0.effectiveKind() == .student }.count))
@@ -396,7 +423,7 @@ struct ClubBadge: View {
     }
 }
 
-private struct ClubIdentity: View {
+struct ClubIdentity: View {
     @Environment(\.brandTheme) private var theme
     let club: Club
 
@@ -425,7 +452,7 @@ private struct ClubIdentity: View {
             .frame(width: 190, height: 120)
             .accessibilityHidden(true)
         }
-        .background(club.brandColor.opacity(0.12))
+        .background(theme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 19))
     }
 }
@@ -492,13 +519,20 @@ private struct ClubEditor: View {
                 } header: { Text("Admissions") } footer: {
                     Text("Closing admissions pauses new joins and alumni requests. You can still review requests already submitted.")
                 }.listRowBackground(theme.surface)
-                Section("Club palette") {
+                Section {
                     palettePicker("Primary color", hex: draft.accentHex, color: draft.brandColor) { draft.accentHex = $0 }
                     palettePicker("Secondary color", hex: draft.effectiveSecondaryHex, color: draft.secondaryBrandColor) { draft.secondaryHex = $0 }
+                } header: { Text("Club accents") } footer: {
+                    Text("The primary color highlights controls and links. The secondary color highlights dates and club artwork.")
                 }.listRowBackground(theme.surface)
                 Section("About the club") {
                     TextField("Describe your club", text: $draft.about, axis: .vertical)
                         .lineLimit(3...10)
+                }.listRowBackground(theme.surface)
+                Section("Community rules") {
+                    TextField("Rules and regulations", text: Binding(
+                        get: { draft.rules ?? "" }, set: { draft.rules = $0 }
+                    ), axis: .vertical).lineLimit(3...10)
                 }.listRowBackground(theme.surface)
                 Section("Preview") {
                     ClubIdentity(club: draft)
@@ -510,13 +544,13 @@ private struct ClubEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .disabled(saving)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: draft != club).disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .disabled(saving || loadingImage || draft.name.communityTrimmed.isEmpty || draft.fullName.communityTrimmed.isEmpty)
                 }
             }
-            .interactiveDismissDisabled(saving)
+            .keepsUnsavedChanges(draft != club, saving: saving)
             .alert("Couldn’t save club", isPresented: Binding(
                 get: { problem != nil }, set: { if !$0 { problem = nil } }
             )) { Button("OK") {} } message: { Text(problem ?? "") }
@@ -545,6 +579,11 @@ private struct ClubEditor: View {
         update.name = draft.name.communityTrimmed
         update.fullName = draft.fullName.communityTrimmed
         update.about = draft.about.communityTrimmed
+        update.rules = draft.rules?.communityTrimmed
+        guard (update.rules?.unicodeScalars.count ?? 0) <= 4000 else {
+            problem = "Use 4,000 characters or fewer for community rules."
+            return
+        }
         saving = true
         Task {
             do {
@@ -553,5 +592,36 @@ private struct ClubEditor: View {
             } catch { problem = error.localizedDescription }
             saving = false
         }
+    }
+}
+
+private extension View {
+    func clubCardRow() -> some View {
+        buttonStyle(.plain)
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+}
+
+struct ClubCover: View {
+    let club: Club
+    var body: some View {
+        Rectangle().fill(club.brandColor.gradient)
+            .overlay {
+                if club.id == CommunityState.pilot.id {
+                    Image("CampusWelcome").resizable().scaledToFill()
+                } else {
+                    LinearGradient(colors: [club.brandColor, club.secondaryBrandColor.opacity(0.75)],
+                                   startPoint: .bottomLeading, endPoint: .topTrailing)
+                    ClubPattern(rotation: .pi / 4).stroke(.white.opacity(0.27), lineWidth: 1.4)
+                    ClubPattern(rotation: 0).stroke(.white.opacity(0.22), lineWidth: 1.4)
+                    if club.id == SampleClubs.film.id {
+                        Image(systemName: "film").font(.system(size: 98, weight: .light))
+                            .rotationEffect(.degrees(-14)).foregroundStyle(.white.opacity(0.65))
+                    }
+                }
+            }
+            .clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
 }

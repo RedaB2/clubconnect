@@ -53,7 +53,7 @@ struct WelcomeView: View {
 
                     VStack(spacing: 12) {
                         Text(invitedClubName.map { "Join " + $0 } ?? "Join your USC community.")
-                            .font(BrandTypography.fixed(size: headlineSize))
+                            .font(BrandTypography.fixed(size: min(headlineSize, 54)))
                             .tracking(-0.9).fixedSize(horizontal: false, vertical: true)
                             .foregroundStyle(theme.ink)
                             .accessibilityAddTraits(.isHeader)

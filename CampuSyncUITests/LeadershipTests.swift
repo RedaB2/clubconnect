@@ -7,6 +7,44 @@ final class LeadershipTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testEBoardCanAnnounceWithoutManagingClub() {
+        let app = sample(["-CampuSyncEBoardMember"])
+        app.buttons["create-post"].tap()
+        XCTAssertTrue(app.buttons["New poll"].exists)
+        XCTAssertFalse(app.buttons["Create event"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap()
+        app.tabBars.buttons["Clubs"].tap()
+        app.buttons["select-club-menasa"].tap()
+        XCTAssertFalse(app.buttons["Edit club"].exists)
+        app.buttons["club-announcements"].tap()
+        app.buttons["compose-announcement"].tap()
+        app.textFields["Title"].tap()
+        app.textFields["Title"].typeText("Board update")
+        let message = app.descendants(matching: .any)["Message"].firstMatch
+        message.tap()
+        message.typeText("Meet us on Friday.")
+        app.buttons["Post"].tap()
+        XCTAssertTrue(app.staticTexts["Board update"].waitForExistence(timeout: 5))
+    }
+
+    func testEBoardAppointmentAppearsOnMemberProfileAndCanBeRemoved() {
+        let app = sample()
+        openLeadership(app)
+        select("Lina Khoury", from: "Add e-board member", in: app)
+        XCTAssertTrue(app.buttons["Remove e-board member Lina Khoury"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        app.tabBars.buttons["People"].tap()
+        let lina = app.buttons["member-demo-lina"]
+        XCTAssertTrue(lina.waitForExistence(timeout: 5))
+        XCTAssertTrue(lina.label.contains("E-board"))
+        lina.tap()
+        XCTAssertTrue(app.staticTexts["E-board · MENASA"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Clubs"].tap()
+        app.buttons["Club leadership"].tap()
+        app.buttons["Remove e-board member Lina Khoury"].tap()
+        XCTAssertTrue(app.staticTexts["No e-board members yet"].waitForExistence(timeout: 5))
+    }
+
     func testOwnerAddsTwoAdminsAndReplacesPendingSuccessor() {
         let app = sample()
         openLeadership(app)
@@ -52,7 +90,7 @@ final class LeadershipTests: XCTestCase {
         XCTAssertFalse(app.buttons["Add admin"].exists)
         app.buttons["Done"].tap()
         XCTAssertFalse(app.buttons["Campus Cinema · Review ownership offer"].exists)
-        XCTAssertFalse(app.buttons["Create event"].exists)
+        XCTAssertFalse(app.buttons["create-post"].exists)
     }
 
     func testEditingGraduationRequiresSuccessionInBothOwnedClubs() throws {
@@ -80,9 +118,9 @@ final class LeadershipTests: XCTestCase {
         XCTAssertTrue(app.buttons["Choose successor"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Add admin"].exists)
         app.buttons["Done"].tap()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.buttons["Switch club, MENASA"].exists)
-        XCTAssertFalse(app.buttons["Create event"].exists)
+        XCTAssertFalse(app.buttons["create-post"].exists)
     }
 
     func testOwnerApproachingGraduationCanTransferWhileStillManagingEvents() throws {
@@ -95,7 +133,7 @@ final class LeadershipTests: XCTestCase {
         let app = sample(["-CampuSyncGraduatingOwner"])
         let reminder = app.buttons["MENASA · Plan your graduation handoff"]
         XCTAssertEqual(reminder.exists, Date.now >= start)
-        XCTAssertTrue(app.buttons["Create event"].exists)
+        XCTAssertTrue(app.buttons["create-post"].exists)
         if reminder.exists {
             reminder.tap()
             XCTAssertTrue(app.buttons["Choose successor"].waitForExistence(timeout: 5))
@@ -110,7 +148,7 @@ final class LeadershipTests: XCTestCase {
         app.buttons["Offer ownership"].tap()
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["MENASA · Ownership offer pending"].exists)
-        XCTAssertFalse(app.buttons["Create event"].exists)
+        XCTAssertFalse(app.buttons["create-post"].exists)
     }
 
     func testOwnerReviewsAllOwnedClubsBeforeDeletingAccount() throws {

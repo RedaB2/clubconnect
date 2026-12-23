@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// App surfaces stay neutral outside a club. A club adds a light primary wash to its
-/// canvas and a stronger secondary wash to supporting elements such as event dates.
+/// A club supplies accent colors. The app owns the canvas, cards and text in both appearances.
 struct BrandTheme {
     let canvas: Color
     let surface: Color
     let ink: Color
     let accent: Color
+    let secondaryAccent: Color
     let wash: Color
 
     static let application = BrandTheme(club: nil)
@@ -14,20 +14,11 @@ struct BrandTheme {
     init(club: Club?) {
         let primary = RGB(hex: club?.accentHex) ?? .appAccent
         let secondary = RGB(hex: club?.effectiveSecondaryHex) ?? .appWash
-        let custom = club != nil && (primary != .appAccent || secondary != .appWash)
-
-        let lightCanvas = custom ? RGB.appCanvas.mixed(with: primary, by: 0.055) : .appCanvas
-        let darkCanvas = custom ? RGB.darkCanvas.mixed(with: primary, by: 0.08) : .darkCanvas
-        let lightSurface = custom ? RGB.white.mixed(with: secondary, by: 0.025) : .white
-        let darkSurface = custom ? RGB.darkSurface.mixed(with: secondary, by: 0.045) : .darkSurface
-        let lightWash = custom ? RGB.appWash.mixed(with: secondary, by: 0.23) : .appWash
-        let darkWash = custom ? RGB.darkWash.mixed(with: secondary, by: 0.17) : .darkWash
-
-        canvas = Self.adaptive(lightCanvas, darkCanvas)
-        surface = Self.adaptive(lightSurface, darkSurface)
-        wash = Self.adaptive(lightWash, darkWash)
-        let lightBackgrounds = [lightCanvas, lightSurface, lightWash]
-        let darkBackgrounds = [darkCanvas, darkSurface, darkWash]
+        canvas = Self.adaptive(.appCanvas, .darkCanvas)
+        surface = Self.adaptive(.white, .darkSurface)
+        wash = Self.adaptive(.appWash, .darkWash)
+        let lightBackgrounds: [RGB] = [.appCanvas, .white, .appWash]
+        let darkBackgrounds: [RGB] = [.darkCanvas, .darkSurface, .darkWash]
         ink = Color(uiColor: UIColor { traits in
             let dark = traits.userInterfaceStyle == .dark
             let base = dark ? RGB.darkInk : .appInk
@@ -36,16 +27,20 @@ struct BrandTheme {
             let limiting = dark ? (values.max() ?? 0) : (values.min() ?? 1)
             return base.readable(against: limiting, dark: dark, highContrast: true).uiColor
         })
-        accent = Color(uiColor: UIColor { traits in
+        accent = Self.readableAccent(primary, darkBase: primary == .appAccent ? .darkAccent : primary)
+        secondaryAccent = Self.readableAccent(secondary, darkBase: secondary)
+    }
+
+    private static func readableAccent(_ base: RGB, darkBase: RGB) -> Color {
+        Color(uiColor: UIColor { traits in
             let dark = traits.userInterfaceStyle == .dark
-            let backgrounds = dark ? darkBackgrounds : lightBackgrounds
+            let backgrounds: [RGB] = dark ? [.darkCanvas, .darkSurface, .darkWash] : [.appCanvas, .white, .appWash]
             // A scoped tint also appears on native elevated/grouped surfaces and on iPad sidebars.
             let system = [UIColor.systemBackground, .secondarySystemGroupedBackground, .tertiarySystemGroupedBackground]
                 .compactMap { RGB($0.resolvedColor(with: traits)) }
             let luminances = (backgrounds + system).map(\.luminance)
             let limiting = dark ? (luminances.max() ?? 0) : (luminances.min() ?? 1)
-            let base = dark && !custom ? RGB.darkAccent : primary
-            return base.readable(against: limiting, dark: dark, highContrast: traits.accessibilityContrast == .high).uiColor
+            return (dark ? darkBase : base).readable(against: limiting, dark: dark, highContrast: traits.accessibilityContrast == .high).uiColor
         })
     }
 

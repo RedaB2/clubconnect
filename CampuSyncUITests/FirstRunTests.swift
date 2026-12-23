@@ -31,6 +31,7 @@ final class FirstRunTests: XCTestCase {
     func testBackAndSwipeNavigationLeadToReturningSignIn() {
         let app = firstRun()
         app.buttons["intro-next"].tap()
+        XCTAssertTrue(app.staticTexts["intro-page-1"].waitForExistence(timeout: 5))
         app.buttons["intro-back"].tap()
         XCTAssertTrue(app.staticTexts["intro-page-0"].waitForExistence(timeout: 5))
         app.swipeLeft()

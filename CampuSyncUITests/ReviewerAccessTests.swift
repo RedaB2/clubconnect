@@ -24,6 +24,7 @@ final class ReviewerAccessTests: XCTestCase {
         reveal(explore, in: app)
         explore.tap()
 
+        app.buttons["create-post"].tap()
         let create = app.buttons["Create event"]
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         create.tap()
@@ -35,11 +36,11 @@ final class ReviewerAccessTests: XCTestCase {
         app.buttons["Publish"].tap()
         XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
         app.buttons["RSVP"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["event-ticket-code"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Show member pass"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
 
         app.tabBars.buttons["Messages"].tap()
-        let conversation = app.descendants(matching: .any)["conversation-demo-yasmin"].firstMatch
+        let conversation = app.descendants(matching: .any)["conversation-menasa-demo-yasmin"].firstMatch
         XCTAssertTrue(conversation.waitForExistence(timeout: 8))
         conversation.tap()
         let composer = app.descendants(matching: .any)["Message to Yasmin Mansour"].firstMatch

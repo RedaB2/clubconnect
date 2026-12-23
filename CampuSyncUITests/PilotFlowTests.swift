@@ -7,9 +7,10 @@ final class PilotFlowTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    func testOrganizerPublishesEventAndChecksInTicket() throws {
+    func testOrganizerPublishesEventAndChecksInMember() throws {
         let app = launchDemo()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["my-events"].tap()
         XCTAssertTrue(app.buttons["Create event"].waitForExistence(timeout: 5))
         attachScreenshot("Events on iPhone")
 
@@ -22,35 +23,42 @@ final class PilotFlowTests: XCTestCase {
 
         XCTAssertTrue(app.staticTexts["Pilot coffee hour"].waitForExistence(timeout: 5))
         app.buttons["RSVP"].tap()
-        let ticketCode = app.descendants(matching: .any)["event-ticket-code"].firstMatch
+        app.buttons["Show member pass"].tap()
+        let ticketCode = app.descendants(matching: .any)["member-pass-code"].firstMatch
         XCTAssertTrue(ticketCode.waitForExistence(timeout: 5))
         let walletStatus = app.descendants(matching: .any)["wallet-status"].firstMatch
         XCTAssertTrue(walletStatus.exists, "The offline fixture should explain how to get a Wallet pass.")
         let code = ticketCode.label.isEmpty ? (try XCTUnwrap(ticketCode.value as? String)) : ticketCode.label
         XCTAssertFalse(code.isEmpty)
+        app.navigationBars.buttons.firstMatch.tap()
         app.buttons["Done"].tap()
 
         app.buttons["Manage event"].tap()
         app.buttons["Check in members"].tap()
-        let field = app.textFields["Ticket code"]
+        let field = app.textFields["Member code"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(code)
+        app.buttons["Look up member"].tap()
+        let status = app.descendants(matching: .any)["member-rsvp-status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "RSVP confirmed")
         app.buttons["Check in member"].tap()
-        XCTAssertTrue(app.staticTexts["Noor Haddad is checked in."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Noor Haddad"].waitForExistence(timeout: 5))
+        XCTAssertEqual(status.label, "Checked in")
         app.buttons["Done"].tap()
 
-        app.buttons["View ticket"].tap()
+        app.buttons["View RSVP"].tap()
         XCTAssertTrue(app.staticTexts["Checked in"].waitForExistence(timeout: 5))
         XCTAssertFalse(ticketCode.exists)
     }
 
-    func testCancelEventInvalidatesTicket() {
+    func testCancelEventClosesCheckIn() {
         let app = launchDemo()
         let event = app.buttons["event-a1000000-0000-4000-8000-000000000001"]
         event.tap()
         app.buttons["RSVP"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["event-ticket-code"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Show member pass"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         app.buttons["Manage event"].tap()
         app.buttons["Cancel event"].tap()
@@ -58,14 +66,16 @@ final class PilotFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Event canceled"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Manage event"].exists)
         XCTAssertFalse(app.buttons["Add to Calendar"].exists)
-        app.buttons["View ticket"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["wallet-status"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.descendants(matching: .any)["event-ticket-code"].firstMatch.exists)
+        app.buttons["View RSVP"].tap()
+        XCTAssertTrue(app.navigationBars["Your RSVP"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Show member pass"].exists)
         XCTAssertFalse(app.buttons["Cancel RSVP"].exists)
         app.buttons["Done"].tap()
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["My events"].tap()
-        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        app.buttons["my-events"].tap()
+        XCTAssertTrue(app.navigationBars["My events"].waitForExistence(timeout: 5))
+        attachScreenshot("Canceled RSVP in My events")
+        XCTAssertTrue(app.buttons["event-a1000000-0000-4000-8000-000000000001"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(event.label.contains("Canceled"))
     }
 
@@ -129,7 +139,7 @@ final class PilotFlowTests: XCTestCase {
 
     func testCalendarEditorContainsSelectedEvent() {
         let app = launchDemo()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         app.buttons["event-a1000000-0000-4000-8000-000000000001"].tap()
         app.buttons["Add to Calendar"].tap()
 
@@ -145,7 +155,7 @@ final class PilotFlowTests: XCTestCase {
         defer { device.appearance = original }
         let app = launchDemo()
         device.appearance = .dark
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         app.buttons["event-a1000000-0000-4000-8000-000000000001"].tap()
         XCTAssertTrue(app.buttons["RSVP"].waitForExistence(timeout: 5))
         attachScreenshot("Event detail in dark mode")
@@ -154,7 +164,8 @@ final class PilotFlowTests: XCTestCase {
 
     func testLargeTextEventNavigationAndAccessibility() throws {
         let app = launchDemo(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["my-events"].tap()
         XCTAssertTrue(app.buttons["event-filter-menu"].waitForExistence(timeout: 5))
         attachScreenshot("Events at largest accessibility size")
         try auditVisibleControls(in: app)

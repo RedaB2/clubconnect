@@ -5,6 +5,7 @@ struct EventEditorView: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ClubEvent
+    @State private var original: ClubEvent
     @State private var saving = false
     @State private var errorText: String?
     private let isNew: Bool
@@ -12,10 +13,12 @@ struct EventEditorView: View {
 
     init(event: ClubEvent?, onSave: @escaping (String) -> Void = { _ in }) {
         let start = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
-        _draft = State(initialValue: event ?? ClubEvent(
+        let initial = event ?? ClubEvent(
             title: "", summary: "", location: "", startsAt: start,
             endsAt: start.addingTimeInterval(3_600), category: "General"
-        ))
+        )
+        _draft = State(initialValue: initial)
+        _original = State(initialValue: initial)
         isNew = event == nil
         self.onSave = onSave
     }
@@ -60,14 +63,14 @@ struct EventEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(saving)
+                    DiscardingCancelButton(hasChanges: draft != original).disabled(saving)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isNew ? "Publish" : "Save") { Task { await save() } }
                         .disabled(!valid || saving || !store.isAdmin)
                 }
             }
-            .interactiveDismissDisabled(saving)
+            .keepsUnsavedChanges(draft != original, saving: saving)
             .alert("Couldn’t save event", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: { Text(errorText ?? "") }
@@ -84,8 +87,8 @@ struct EventEditorView: View {
 
     private var valid: Bool {
         fieldProblem == nil &&
-        !draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !draft.location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !draft.title.communityTrimmed.isEmpty &&
+        !draft.location.communityTrimmed.isEmpty &&
         draft.endsAt > draft.startsAt && (!isNew || draft.endsAt > .now)
     }
 
@@ -94,10 +97,10 @@ struct EventEditorView: View {
         saving = true
         defer { saving = false }
         var event = draft
-        event.title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        event.summary = event.summary.trimmingCharacters(in: .whitespacesAndNewlines)
-        event.location = event.location.trimmingCharacters(in: .whitespacesAndNewlines)
-        let category = event.category.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.title = event.title.communityTrimmed
+        event.summary = event.summary.communityTrimmed
+        event.location = event.location.communityTrimmed
+        let category = event.category.communityTrimmed
         event.category = category.isEmpty ? "General" : category
         do {
             try await store.saveEvent(event)
@@ -111,6 +114,6 @@ struct EventEditorView: View {
 
 private extension String {
     var eventTextLength: Int {
-        trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count
+        communityTrimmed.unicodeScalars.count
     }
 }

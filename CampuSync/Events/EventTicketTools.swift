@@ -3,17 +3,22 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 import VisionKit
 
-enum TicketBarcode {
-    static func payload(eventID: String, code: String) -> String {
-        // Keep the published wire format readable by organizers running earlier app versions.
-        "clubconnect:ticket:1:\(eventID):\(code)"
+enum MemberBarcode {
+    static func payload(code: String) -> String { "campusync:member:1:" + code }
+
+    static func code(in payload: String) -> String? {
+        let prefix = "campusync:member:1:"
+        guard payload.hasPrefix(prefix) else { return nil }
+        return normalizedCode(String(payload.dropFirst(prefix.count)))
     }
 
-    static func code(in payload: String, for eventID: String) -> String? {
-        let parts = payload.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 5, (parts[0] == "clubconnect" || parts[0] == "campusync"), parts[1] == "ticket",
-              parts[2] == "1", parts[3] == eventID, !parts[4].isEmpty else { return nil }
-        return String(parts[4])
+    static func normalizedCode(_ entry: String) -> String? {
+        let code = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "-", with: "").uppercased()
+        guard code == MemberPass.sampleCode || (code.utf8.count == 16 && code.utf8.allSatisfy({
+            (48...57).contains($0) || (65...70).contains($0)
+        })) else { return nil }
+        return code
     }
 
     static func image(payload: String) -> CGImage? {
@@ -47,7 +52,7 @@ struct EventScannerSheet: View {
                     ProgressView("Opening camera")
                 }
             }
-            .navigationTitle("Scan event ticket")
+            .navigationTitle("Scan member pass")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -56,12 +61,12 @@ struct EventScannerSheet: View {
             }
             .task {
                 guard DataScannerViewController.isSupported else {
-                    failure = "Enter the code shown on the member’s ticket."
+                    failure = "Enter the code shown on the member’s pass."
                     return
                 }
                 let granted = await AVCaptureDevice.requestAccess(for: .video)
                 guard granted, DataScannerViewController.isAvailable else {
-                    failure = "Enter the ticket code, or enable camera access in Settings."
+                    failure = "Enter the member code, or enable camera access in Settings."
                     return
                 }
                 authorized = true
@@ -96,7 +101,7 @@ private struct EventCodeScanner: UIViewControllerRepresentable {
         }
 
         func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
-            onFailure("The camera is unavailable. Enter the member’s ticket code.")
+            onFailure("The camera is unavailable. Enter the member code.")
         }
     }
 
@@ -120,7 +125,7 @@ private struct EventCodeScanner: UIViewControllerRepresentable {
         do {
             try scanner.startScanning()
         } catch {
-            Task { @MainActor in onFailure("The camera could not start. Enter the member’s ticket code.") }
+            Task { @MainActor in onFailure("The camera could not start. Enter the member code.") }
         }
     }
 

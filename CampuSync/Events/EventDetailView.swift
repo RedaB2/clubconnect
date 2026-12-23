@@ -4,6 +4,7 @@ struct EventDetailView: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var height
     @State private var sheet: EventSheet?
     @State private var confirmingCancellation = false
     @State private var reserving = false
@@ -29,7 +30,9 @@ struct EventDetailView: View {
                         if store.isAdmin && event.canceledAt == nil {
                             ToolbarItem(placement: .primaryAction) {
                                 Menu {
-                                    Button { sheet = .checkIn } label: { Label("Check in members", systemImage: "qrcode.viewfinder") }
+                                    if event.acceptsCheckIn {
+                                        Button { sheet = .checkIn } label: { Label("Check in members", systemImage: "qrcode.viewfinder") }
+                                    }
                                     Button { sheet = .edit } label: { Label("Edit event", systemImage: "pencil") }
                                     if event.endsAt > .now {
                                         Button("Cancel event", systemImage: "calendar.badge.minus", role: .destructive) {
@@ -51,7 +54,7 @@ struct EventDetailView: View {
                         }
                         Button("Keep event", role: .cancel) {}
                     } message: {
-                        Text("Members will see the cancellation. Existing tickets will no longer admit attendees.")
+                        Text("Members will see the cancellation. Check-in will close for this event.")
                     }
                     .onChange(of: event.canceledAt) { _, canceled in
                         if canceled != nil, sheet != .ticket { sheet = nil }
@@ -64,7 +67,7 @@ struct EventDetailView: View {
                             EventCalendarEditor(title: event.title, start: event.startsAt, end: event.endsAt,
                                                 location: event.location, notes: event.summary, url: store.isPreview ? nil : store.eventURL(event.id)) { sheet = nil }
                         case .ticket:
-                            EventTicketView(eventID: event.id)
+                            EventRSVPView(eventID: event.id)
                         case .checkIn:
                             if store.isAdmin { EventCheckInView(event: event) }
                         }
@@ -84,7 +87,7 @@ struct EventDetailView: View {
     private func details(_ event: ClubEvent) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if !typeSize.isAccessibilitySize, let artwork = event.bundledArtwork {
+                if !typeSize.isAccessibilitySize, height != .compact, let artwork = event.bundledArtwork {
                     Rectangle()
                         .fill(theme.wash)
                         .frame(height: 178)
@@ -126,7 +129,7 @@ struct EventDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .background(theme.surface, in: RoundedRectangle(cornerRadius: 17))
-                if event.canceledAt == nil {
+                if event.canceledAt == nil, event.endsAt > .now {
                     Button { sheet = .calendar } label: {
                         Label("Add to Calendar", systemImage: "calendar.badge.plus")
                     }
@@ -168,14 +171,14 @@ struct EventDetailView: View {
         Group {
             if hasTicket(for: event) {
                 Button { sheet = .ticket } label: {
-                    Label("View ticket", systemImage: "ticket")
+                    Label("View RSVP", systemImage: "calendar.badge.checkmark")
                         .foregroundStyle(ticketLabelColor).frame(maxWidth: .infinity)
                 }
             } else {
                 Button { Task { await rsvp(to: event) } } label: {
                     Group {
                         if reserving { ProgressView().tint(ticketLabelColor) }
-                        else { Label("RSVP", systemImage: "ticket").foregroundStyle(ticketLabelColor) }
+                        else { Label("RSVP", systemImage: "calendar.badge.plus").foregroundStyle(ticketLabelColor) }
                     }
                     .frame(maxWidth: .infinity)
                 }

@@ -10,7 +10,7 @@ final class AdaptiveInterfaceTests: XCTestCase {
         XCTAssertTrue(app.buttons["explore-demo"].waitForExistence(timeout: 10))
         record("Welcome on iPad")
         app.buttons["explore-demo"].tap()
-        let coffee = app.descendants(matching: .button).matching(NSPredicate(format: "label CONTAINS[c] %@", "Coffee at the Majlis")).firstMatch
+        let coffee = app.buttons["event-a1000000-0000-4000-8000-000000000001"]
         XCTAssertTrue(coffee.waitForExistence(timeout: 10), app.debugDescription)
         coffee.tap()
         XCTAssertTrue(app.buttons["RSVP"].waitForExistence(timeout: 5), app.debugDescription)
@@ -19,6 +19,10 @@ final class AdaptiveInterfaceTests: XCTestCase {
         let people = app.descendants(matching: .any)["People"].firstMatch
         XCTAssertTrue(people.waitForExistence(timeout: 5), app.debugDescription)
         people.tap()
+        // In a narrow split view the alumni rows aren't loaded until scrolled into view.
+        let alumni = app.buttons["Alumni"].firstMatch
+        XCTAssertTrue(alumni.waitForExistence(timeout: 5), app.debugDescription)
+        alumni.tap()
         let member = app.descendants(matching: .any)["member-demo-yasmin"].firstMatch
         XCTAssertTrue(member.waitForExistence(timeout: 5), app.debugDescription)
         member.tap()

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ClubLeadershipView: View {
     @Environment(ClubStore.self) private var store
+    @Environment(\.brandTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     let club: Club
     @State private var leadership: ClubGovernance?
@@ -25,26 +26,29 @@ struct ClubLeadershipView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { Text(club.name).font(BrandTypography.title2) }
-                if let leadership, store.club.id == club.id {
-                    roles(leadership)
-                    transfer(leadership)
-                    if leadership.canClose {
+                Group {
+                    Section { Text(club.name).font(BrandTypography.title2) }
+                    if let leadership, store.club.id == club.id {
+                        roles(leadership)
+                        board(leadership)
+                        transfer(leadership)
+                        if leadership.canClose {
+                            Section {
+                                Button("Close club permanently", role: .destructive) { decision = .close }
+                            } footer: {
+                                Text("As the only member, you can close the club and remove its events, tickets, and membership requests.")
+                            }
+                        }
+                    } else if failure == nil {
+                        ProgressView("Loading leadership…")
+                    }
+                    if let failure {
                         Section {
-                            Button("Close club permanently", role: .destructive) { decision = .close }
-                        } footer: {
-                            Text("As the only member, you can close the club and remove its events, tickets, and membership requests.")
+                            Text(failure)
+                            Button("Try again") { Task { await reload() } }
                         }
                     }
-                } else if failure == nil {
-                    ProgressView("Loading leadership…")
-                }
-                if let failure {
-                    Section {
-                        Text(failure)
-                        Button("Try again") { Task { await reload() } }
-                    }
-                }
+                }.listRowBackground(theme.surface)
             }
             .disabled(busy)
             .brandListBackground()
@@ -102,7 +106,7 @@ struct ClubLeadershipView: View {
                 let choices = candidates(roles).filter { !roles.adminIDs.contains($0.id) }
                 if !choices.isEmpty {
                     NavigationLink {
-                        AdminCandidateList(members: choices) { update(.appoint($0.id)) }
+                        CandidateList(title: "Add admin", members: choices) { update(.appoint($0.id)) }
                     } label: {
                         Label("Add admin", systemImage: "person.badge.plus")
                     }
@@ -113,6 +117,34 @@ struct ClubLeadershipView: View {
             }
         } header: { Text("Admins (\(roles.adminIDs.count)/2)") }
         footer: { Text("Admins manage events, admissions, and club settings. The owner appoints admins and chooses the next owner.") }
+    }
+
+    @ViewBuilder private func board(_ roles: ClubGovernance) -> some View {
+        let boardIDs = roles.eBoardIDs ?? []
+        let canAppoint = roles.canManage && store.me.effectiveKind() == .student
+        Section {
+            if boardIDs.isEmpty { Text("No e-board members yet").foregroundStyle(.secondary) }
+            ForEach(boardIDs, id: \.self) { id in
+                HStack {
+                    Text(name(for: id))
+                    Spacer()
+                    if canAppoint {
+                        Button("Remove", role: .destructive) { update(.setBoard(id, enabled: false)) }
+                            .accessibilityLabel("Remove e-board member " + name(for: id))
+                    }
+                }
+            }
+            if canAppoint {
+                let choices = candidates(roles).filter { !roles.adminIDs.contains($0.id) && !boardIDs.contains($0.id) }
+                if !choices.isEmpty {
+                    NavigationLink {
+                        CandidateList(title: "Add e-board member", members: choices) { update(.setBoard($0.id, enabled: true)) }
+                    } label: { Label("Add e-board member", systemImage: "person.badge.plus") }
+                }
+            }
+        } header: { Text("E-board") } footer: {
+            Text("E-board members can post club announcements and have a title on their profile. Event and membership management stays with the owner and admins.")
+        }
     }
 
     @ViewBuilder private func transfer(_ roles: ClubGovernance) -> some View {
@@ -196,7 +228,8 @@ struct ClubLeadershipView: View {
     }
 }
 
-private struct AdminCandidateList: View {
+private struct CandidateList: View {
+    let title: String
     @Environment(\.dismiss) private var dismiss
     let members: [Member]
     let choose: (Member) -> Void
@@ -209,7 +242,7 @@ private struct AdminCandidateList: View {
                 choose(member)
             }
         }
-        .navigationTitle("Add admin")
+        .navigationTitle(title)
         .searchable(text: $search, prompt: "Find a student")
     }
 }

@@ -4,11 +4,13 @@ struct EventCheckInView: View {
     @Environment(\.brandTheme) private var theme
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var manualCode = ""
+    @State private var entry = ""
     @State private var scanning = false
     @State private var submitting = false
-    @State private var result: ResultMessage?
-    @FocusState private var codeFocused: Bool
+    @State private var result: EventMemberStatus?
+    @State private var lastCode: String?
+    @State private var problem: String?
+    @FocusState private var focused: Bool
     let event: ClubEvent
 
     var body: some View {
@@ -16,85 +18,77 @@ struct EventCheckInView: View {
             Form {
                 Section {
                     Text(event.title).font(BrandTypography.title2)
-                    Label(event.location, systemImage: "mappin")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    Label(event.location, systemImage: "mappin").font(.subheadline).foregroundStyle(.secondary)
                 }.listRowBackground(theme.surface)
                 Section {
-                    Button { scanning = true } label: {
-                        Label("Scan ticket", systemImage: "qrcode.viewfinder")
-                    }
-                    .disabled(submitting)
-                }.listRowBackground(theme.surface)
-                Section("Enter a ticket code") {
-                    TextField("Ticket code", text: $manualCode)
-                        .textContentType(.none)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .focused($codeFocused)
-                        .submitLabel(.go)
-                        .onSubmit { Task { await checkIn(manualCode) } }
-                    Button { Task { await checkIn(manualCode) } } label: {
-                        if submitting {
-                            ProgressView()
-                        } else {
-                            Label("Check in member", systemImage: "person.badge.clock")
-                        }
-                    }
-                    .disabled(submitting || manualCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("Scan member pass", systemImage: "qrcode.viewfinder") { scanning = true }
+                    TextField("Member code", text: Binding(get: { entry }, set: {
+                        entry = $0
+                        result = nil; lastCode = nil; problem = nil
+                    }))
+                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        .focused($focused).submitLabel(.go).onSubmit { lookUp(entry) }
+                    Button("Look up member") { lookUp(entry) }.disabled(entry.communityTrimmed.isEmpty)
+                } footer: {
+                    Text("Scan or enter the member’s code to see their RSVP for this event.")
                 }.listRowBackground(theme.surface)
                 if let result {
-                    Section {
-                        Label(result.text, systemImage: result.success ? "checkmark.circle.fill" : "exclamationmark.circle")
-                            .accessibilityAddTraits(.isStaticText)
+                    Section("Member status") {
+                        Text(result.name).font(.headline)
+                        LabeledContent("Membership", value: result.kind.communityTitle)
+                        Label(statusText(result.status), systemImage: result.status == .noRSVP ? "calendar.badge.minus" : "checkmark.circle")
+                            .accessibilityIdentifier("member-rsvp-status")
+                        if result.status == .going, let code = lastCode {
+                            Button("Check in member") { Task { await submit(code, admit: true) } }
+                        }
                     }.listRowBackground(theme.surface)
                 }
+                if let problem { Section { Text(problem) }.listRowBackground(theme.surface) }
+                if submitting { ProgressView() }
             }
-            .disabled(!store.isAdmin)
-            .brandListBackground()
-            .navigationTitle("Check-in")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
+            .disabled(!store.isAdmin || submitting)
+            .brandListBackground().navigationTitle("Check-in").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $scanning) {
                 EventScannerSheet { payload in
-                    if let code = TicketBarcode.code(in: payload, for: event.id) {
-                        Task { await checkIn(code) }
-                    } else if payload.count <= 128, !payload.isEmpty,
-                              payload.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }) {
-                        // Wallet passes carry the raw opaque ticket code.
-                        Task { await checkIn(payload) }
-                    } else {
-                        result = ResultMessage(text: "This QR code is not a ticket for this event.", success: false)
-                    }
+                    guard let code = MemberBarcode.code(in: payload) else { invalidCode(); return }
+                    entry = code
+                    Task { await submit(code, admit: false) }
                 }
             }
         }
     }
 
-    @MainActor private func checkIn(_ entry: String) async {
-        let code = entry.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard store.isAdmin, !submitting, !code.isEmpty else { return }
-        submitting = true
-        result = nil
-        codeFocused = false
-        defer { submitting = false }
-        do {
-            let name = try await store.checkIn(eventID: event.id, code: code)
-            result = ResultMessage(text: "\(name) is checked in.", success: true)
-            manualCode = ""
-        } catch {
-            result = ResultMessage(text: error.localizedDescription, success: false)
-        }
-        if let result {
-            UIAccessibility.post(notification: .announcement, argument: result.text)
+    private func lookUp(_ entry: String) {
+        guard let code = MemberBarcode.normalizedCode(entry) else { invalidCode(); return }
+        Task { await submit(code, admit: false) }
+    }
+
+    private func invalidCode() {
+        result = nil; lastCode = nil
+        problem = "Enter a member code or scan a CampuSync member pass."
+    }
+
+    private func statusText(_ status: EventMemberStatus.Status) -> String {
+        switch status {
+        case .going: "RSVP confirmed"
+        case .noRSVP: "No RSVP for this event"
+        case .alreadyCheckedIn: "Already checked in"
+        case .checkedIn: "Checked in"
         }
     }
 
-    private struct ResultMessage {
-        let text: String
-        let success: Bool
+    @MainActor private func submit(_ code: String, admit: Bool) async {
+        guard store.isAdmin, !submitting else { return }
+        submitting = true
+        focused = false
+        result = nil; lastCode = nil; problem = nil
+        defer { submitting = false }
+        do {
+            let status = try await store.eventMemberStatus(eventID: event.id, code: code, admit: admit)
+            result = status
+            lastCode = code
+            UIAccessibility.post(notification: .announcement, argument: status.name + ". " + statusText(status.status))
+        } catch { problem = error.localizedDescription }
     }
 }

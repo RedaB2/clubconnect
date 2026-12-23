@@ -3,36 +3,17 @@ import SwiftUI
 struct EventsView: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var selection: String?
-    @State private var path: [String] = []
+    let showEvent: (String) -> Void
+    @State private var showingPass = false
     @State private var filter: EventFilter = .upcoming
     @State private var creating = false
 
     var body: some View {
-        Group {
-            if sizeClass == .regular {
-                NavigationSplitView {
-                    eventList
-                        .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 540)
-                } detail: {
-                    if let selection {
-                        EventDetailView(eventID: selection)
-                            .id(selection)
-                    } else {
-                        ContentUnavailableView("Select an event", systemImage: "calendar")
-                    }
-                }
-            } else {
-                NavigationStack(path: $path) {
-                    eventList
-                        .navigationDestination(for: String.self) { id in
-                            EventDetailView(eventID: id)
-                        }
-                }
-            }
+        TimelineView(.periodic(from: .now, by: 60)) { clock in
+            eventList(at: clock.date)
         }
+        .sheet(isPresented: $showingPass) { MemberPassView() }
         .sheet(isPresented: $creating) {
             EventEditorView(event: nil) { id in
                 filter = .upcoming
@@ -41,7 +22,7 @@ struct EventsView: View {
         }
     }
 
-    private var eventList: some View {
+    private func eventList(at now: Date) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if typeSize.isAccessibilitySize {
@@ -50,30 +31,36 @@ struct EventsView: View {
                     filterPicker.pickerStyle(.segmented)
                 }
 
-                let events = filteredEvents
-                if events.isEmpty {
-                    ContentUnavailableView(filter.emptyTitle, systemImage: filter.emptyImage, description: Text(filter.emptyDescription))
+                let events = filter == .upcoming ? store.upcomingEvents(at: now)
+                    : store.events.filter { $0.endsAt <= now }.sorted { $0.startsAt > $1.startsAt }
+                let registrations = Set(store.tickets.map(\.eventID))
+                let mine = events.filter { registrations.contains($0.id) }
+                let other = events.filter { !registrations.contains($0.id) }
+                let canceled = filter == .upcoming
+                    ? store.events.filter { $0.canceledAt != nil && $0.endsAt > now }.sorted { $0.startsAt < $1.startsAt }
+                    : []
+                let canceledRSVPs = canceled.filter { registrations.contains($0.id) }
+                if events.isEmpty && canceled.isEmpty {
+                    ContentUnavailableView(filter.emptyTitle, systemImage: "calendar", description: Text(filter.emptyDescription))
                         .padding(.vertical, 44)
-                } else if filter == .upcoming, let nextEvent = events.first {
+                }
+                if !canceledRSVPs.isEmpty { eventRows(canceledRSVPs, title: "Canceled events") }
+                if !mine.isEmpty {
+                    eventRows(mine, title: filter == .upcoming ? "You’re going" : "Your RSVPs")
+                }
+                if filter == .upcoming, mine.isEmpty, let next = other.first {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Up next").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                        Button { showEvent(nextEvent.id) } label: {
-                            FeaturedEventCard(event: nextEvent)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("event-\(nextEvent.id)")
+                        Text("Up next").font(BrandTypography.title2).accessibilityAddTraits(.isHeader)
+                        Button { showEvent(next.id) } label: { FeaturedEventCard(event: next) }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("event-" + next.id)
                     }
-                    if events.count > 1 {
-                        eventRows(Array(events.dropFirst()), title: "More events")
-                    }
-                } else {
-                    eventRows(events, title: filter.rawValue)
+                    if other.count > 1 { eventRows(Array(other.dropFirst()), title: "More events") }
+                } else if !other.isEmpty {
+                    eventRows(other, title: filter == .upcoming ? "More events" : "Past events")
                 }
-                if filter == .upcoming {
-                    let canceled = store.events.filter { $0.canceledAt != nil && $0.endsAt > .now }
-                        .sorted { $0.startsAt < $1.startsAt }
-                    if !canceled.isEmpty { eventRows(canceled, title: "Canceled events") }
-                }
+                let canceledOthers = canceled.filter { !registrations.contains($0.id) }
+                if !canceledOthers.isEmpty { eventRows(canceledOthers, title: "Other cancellations") }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
@@ -82,8 +69,14 @@ struct EventsView: View {
         }
         .background(theme.canvas)
         .refreshable { await store.refresh() }
-        .navigationTitle("Events")
-        .toolbar { ToolbarItem(placement: .topBarLeading) { ActiveClubMenu() } }
+        .navigationTitle("My events")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Member pass", systemImage: "qrcode") { showingPass = true }
+                    .accessibilityIdentifier("events-member-pass")
+            }
+        }
         .toolbar {
             if store.isAdmin {
                 ToolbarItem(placement: createPlacement) {
@@ -106,30 +99,14 @@ struct EventsView: View {
         }
     }
 
-    private var filteredEvents: [ClubEvent] {
-        let today = Date()
-        switch filter {
-        case .upcoming:
-            return store.upcomingEvents(at: today)
-        case .past:
-            return store.events.filter { $0.endsAt <= today }.sorted { $0.startsAt > $1.startsAt }
-        case .going:
-            let registeredIDs = Set(store.tickets.map(\.eventID))
-            return store.events.filter { registeredIDs.contains($0.id) }.sorted { lhs, rhs in
-                if (lhs.endsAt <= today) != (rhs.endsAt <= today) { return lhs.endsAt > today }
-                return lhs.startsAt < rhs.startsAt
-            }
-        }
-    }
-
     private func eventRows(_ events: [ClubEvent], title: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(title).font(BrandTypography.title2).accessibilityAddTraits(.isHeader)
             VStack(spacing: 0) {
                 ForEach(events) { event in
                     if event.id != events.first?.id { Divider().padding(.leading, 76) }
                     Button { showEvent(event.id) } label: {
-                        EventListRow(event: event)
+                        EventListRow(event: event, ticket: store.tickets.first { $0.eventID == event.id })
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("event-\(event.id)")
@@ -139,37 +116,16 @@ struct EventsView: View {
         }
     }
 
-    private func showEvent(_ id: String) {
-        if sizeClass == .regular {
-            selection = id
-        } else {
-            path.append(id)
-        }
-    }
 }
 
 private enum EventFilter: String, CaseIterable {
     case upcoming = "Upcoming"
-    case going = "My events"
     case past = "Past"
 
-    var emptyTitle: String {
-        switch self {
-        case .upcoming: "No upcoming events"
-        case .going: "Your events will appear here"
-        case .past: "No past events"
-        }
-    }
-
+    var emptyTitle: String { self == .upcoming ? "No upcoming events" : "No past events" }
     var emptyDescription: String {
-        switch self {
-        case .upcoming: "Check back for the next club gathering."
-        case .going: "RSVP to an event to find it here with your ticket."
-        case .past: "Club gatherings appear here after they end."
-        }
+        self == .upcoming ? "Check back for the next gathering." : "Gatherings appear here after they end."
     }
-
-    var emptyImage: String { self == .going ? "ticket" : "calendar" }
 }
 
 private struct FeaturedEventCard: View {
@@ -187,7 +143,7 @@ private struct FeaturedEventCard: View {
                             .overlay { Image(artwork).resizable().scaledToFill() }
                             .clipped()
                     } else {
-                        LinearGradient(colors: [theme.wash, theme.accent.opacity(0.22)],
+                        LinearGradient(colors: [theme.wash, theme.surface],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                             .overlay { ClubBadge(club: store.club, side: 76) }
                     }
@@ -225,10 +181,17 @@ private struct EventListRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     let event: ClubEvent
 
+    let ticket: EventTicket?
+
     private var summary: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(event.title).font(.headline)
-            if event.canceledAt != nil { Text("Canceled").font(.subheadline.weight(.semibold)) }
+            if event.canceledAt != nil {
+                Text("Canceled").font(.subheadline.weight(.semibold))
+            } else if let ticket {
+                Text(ticket.status(for: event))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.tint)
+            }
             Text(event.location).font(.subheadline).foregroundStyle(Color.primary.opacity(0.68))
             Text(event.startsAt.formatted(date: .omitted, time: .shortened))
                 .font(.caption).foregroundStyle(Color.primary.opacity(0.68))
@@ -276,7 +239,7 @@ struct EventDateTile: View {
         .padding(.vertical, 7)
         .padding(.horizontal, 5)
         .frame(minWidth: minWidth)
-        .foregroundStyle(onImage ? theme.ink : theme.accent)
+        .foregroundStyle(onImage ? theme.ink : theme.secondaryAccent)
         .background(onImage ? theme.surface : theme.wash, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(date.formatted(date: .complete, time: .omitted))

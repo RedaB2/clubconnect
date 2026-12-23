@@ -6,7 +6,7 @@ final class ClubStore {
     enum Phase { case loading, welcome, enrollment, alumniClubs, community, reconnect }
     private(set) var phase = Phase.loading
     private(set) var isPreview = false
-    private var state = CommunityState.sample()
+    private(set) var state = CommunityState.sample()
     var notice: String?
     var showAccountDeleted = false
     var suggestedName = ""
@@ -39,14 +39,17 @@ final class ClubStore {
     var members: [Member] { state.members }
     var me: Member { members.first { $0.id == state.myID } ?? Member(id: state.myID, name: "Member", kind: .student) }
     var isAdmin: Bool { hasOrganizerRole && !viewingAsMember }
+    func canPublishAnnouncements(in id: String) -> Bool {
+        guard phase == .community, me.effectiveKind() == .student,
+              let entry = catalog.first(where: { $0.id == id && $0.joined }) else { return false }
+        if club.id == id { return !viewingAsMember && (isAdmin || entry.isEBoard == true) }
+        return entry.isEBoard == true || (entry.isAdmin && !defaults.bool(forKey: roleViewKey(for: id)))
+    }
     var events: [ClubEvent] { state.events }
     func upcomingEvents(at now: Date) -> [ClubEvent] {
         events.filter { $0.canceledAt == nil && $0.endsAt > now }.sorted { ($0.startsAt, $0.id) < ($1.startsAt, $1.id) }
     }
     var tickets: [EventTicket] { state.tickets }
-    func walletAvailable(for ticket: EventTicket) -> Bool {
-        phase == .community && (auth.hasSession || (isPreview && ticket == .offlineWalletSample))
-    }
     var inviteURL: URL { PilotConfiguration.invitePage.appending(queryItems: [.init(name: "club", value: club.id)]) }
     func eventURL(_ id: String) -> URL {
         let items = [URLQueryItem(name: "event", value: id)] + (isPreview ? [.init(name: "sample", value: "1")] : [])
@@ -98,6 +101,9 @@ final class ClubStore {
                 library.memberships[pilot.club.id]?.members[index].graduationYear = year
                 library.memberships[pilot.club.id]?.members[index].graduationTerm = term
             }
+        }
+        if saved == nil, arguments.contains("-CampuSyncEBoardMember") {
+            library.memberships[pilot.club.id]?.sampleLeadership = SampleLeadership(ownerID: "demo-omar", adminIDs: [], eBoardIDs: [pilot.myID])
         }
         if saved == nil, ProcessInfo.processInfo.arguments.contains("-CampuSyncIncomingOwnerOffer") {
             var incoming = pilot
@@ -215,9 +221,15 @@ final class ClubStore {
         if isPreview, let library = sampleClubs {
             let leadership = library.savedLeadership(for: fresh)
             let details = leadership.governance(in: fresh)
+            state.members = fresh.members.map { library.titledMember($0, in: fresh) }
+            state.isEBoard = details.eBoardIDs?.contains(fresh.myID)
             state.sampleLeadership = leadership
-            state.role = details.ownerID == fresh.myID ? .owner : details.adminIDs.contains(fresh.myID) ? .admin : .member
-            state.isAdmin = details.eligibleIDs.contains(fresh.myID) && state.role != .member
+            state.role = details.ownerID == fresh.myID ? .owner : details.adminIDs.contains(fresh.myID) ? .admin :
+                state.isEBoard == true ? .eBoard : .member
+            state.isAdmin = details.eligibleIDs.contains(fresh.myID) && state.role?.managesClub == true
+        } else if fresh.isEBoard == true {
+            // Older clients decode only the original three role strings. The snapshot carries the appointment separately.
+            state.role = .eBoard
         }
         let id = fresh.club.id
         if !isPreview { campusAccountID = fresh.myID }
@@ -225,15 +237,19 @@ final class ClubStore {
         if !isPreview { defaults.set(id, forKey: activeKey) }
         let listing = (isPreview ? sampleClubs?.catalog : catalog)?.first { $0.id == id }
         let owned = state.role.map { $0 == .owner } ?? (listing?.isOwner == true)
-        let entry = ClubListing(club: fresh.club, joined: true, isAdmin: state.isAdmin, canJoin: fresh.club.admissionsOpen ?? listing?.canJoin ?? true,
+        let entry = ClubListing(club: fresh.club, memberCount: fresh.members.count, joined: true, isAdmin: state.isAdmin, canJoin: fresh.club.admissionsOpen ?? listing?.canJoin ?? true,
                                 pendingRequestCount: state.isAdmin ? listing?.pendingRequestCount : nil,
-                                isOwner: owned, incomingOwnership: listing?.incomingOwnership, outgoingOwnership: listing?.outgoingOwnership,
+                                isOwner: owned, isEBoard: state.isEBoard ?? listing?.isEBoard,
+                                incomingOwnership: listing?.incomingOwnership, outgoingOwnership: listing?.outgoingOwnership,
                                 needsSuccession: owned && me.effectiveKind() == .alumni)
         if let index = catalog.firstIndex(where: { $0.id == id }) { catalog[index] = entry }
         else { catalog.append(entry) }
     }
 
-    private var roleViewKey: String { "campusync.member-view." + (isPreview ? sampleOwnerID + ".sample" : state.myID) + "." + state.club.id }
+    private var roleViewKey: String { roleViewKey(for: club.id) }
+    private func roleViewKey(for id: String) -> String {
+        "campusync.member-view." + (isPreview ? sampleOwnerID + ".sample" : state.myID) + "." + id
+    }
     func setMemberView(_ value: Bool) {
         viewingAsMember = value && hasOrganizerRole
         defaults.set(viewingAsMember, forKey: roleViewKey)
@@ -263,6 +279,8 @@ final class ClubStore {
         }
     }
 
+    // Kept for the session so a member can reopen their code at the door without a signal.
+    private(set) var loadedPass: MemberPass?
     private var pendingCreation: (name: String, id: String)?
     private func creationID(for name: String) -> String {
         if let pendingCreation, pendingCreation.name == name { return pendingCreation.id }
@@ -352,6 +370,11 @@ final class ClubStore {
         }
     }
 
+    func sampleMessageMembers(in id: String) -> [Member] {
+        guard isPreview, let library = sampleClubs, let clubState = library.memberships[id] else { return [] }
+        return clubState.members.map { library.titledMember($0, in: clubState) }
+    }
+
     func authToken() async throws -> String { try await auth.accessToken() }
     func rpc(_ name: String, body: Data) async throws -> Data {
         try await request("rest/v1/rpc/" + name, body: body)
@@ -386,7 +409,10 @@ final class ClubStore {
             if self.isPreview && self.auth.hasSession {
                 await self.enterVerifiedSession()
             } else {
-                if !self.isPreview { try await self.auth.signOut() }
+                if !self.isPreview {
+                    await AnnouncementPush.shared.signingOut(self)
+                    try await self.auth.signOut()
+                }
                 self.reset()
             }
         }
@@ -403,6 +429,7 @@ final class ClubStore {
         enrollmentClubID = "menasa"
         completingProfile = false
         pendingCreation = nil
+        loadedPass = nil
         catalog = []
         alumniProfile = nil
         alumniApplications = []
@@ -469,7 +496,9 @@ final class ClubStore {
                 throw ClubFailure("This event was canceled.")
             }
             sample.events.removeAll { $0.id == event.id }
-            sample.events.append(event)
+            var entry = event
+            entry.postedAt = entry.postedAt ?? .now
+            sample.events.append(entry)
             sample.events.sort { $0.startsAt < $1.startsAt }
         }
     }
@@ -491,59 +520,58 @@ final class ClubStore {
             guard event.canceledAt == nil else { throw ClubFailure("This event was canceled.") }
             if let ticket = sample.tickets.first(where: { $0.eventID == eventID }) {
                 if attending { return }
-                if ticket.checkedIn { throw ClubFailure("This ticket has already been checked in.") }
+                if ticket.checkedIn { throw ClubFailure("You have already checked in.") }
                 sample.tickets.removeAll { $0.id == ticket.id }
-            } else if attending, !self.auth.hasSession, eventID == EventTicket.offlineWalletSample.eventID {
-                sample.tickets.append(.offlineWalletSample)
             } else if attending {
-                let id = UUID().uuidString
-                sample.tickets.append(EventTicket(id: id, eventID: eventID, code: String(id.prefix(8)), checkedIn: false))
+                sample.tickets.append(EventTicket(id: UUID().uuidString, eventID: eventID, checkedIn: false))
             }
         }
     }
 
-    func checkIn(eventID: String, code: String) async throws -> String {
-        guard isAdmin else { throw ClubFailure("Organizer access required.") }
+    func memberPass() async throws -> MemberPass {
+        if isPreview { return MemberPass(code: MemberPass.sampleCode, name: me.name) }
+        let fresh = try JSONDecoder().decode(MemberPass.self, from: await rpc("my_member_pass", body: Data("{}".utf8)))
+        loadedPass = fresh
+        return fresh
+    }
+
+    func memberWalletPass() async throws -> Data {
+        guard !isPreview else { throw ClubFailure("Sign in to add your personal pass to Apple Wallet.") }
+        return try await request("functions/v1/member-pass", body: Data("{}".utf8))
+    }
+
+    func eventMemberStatus(eventID: String, code: String, admit: Bool) async throws -> EventMemberStatus {
+        let target = club.id
         return try await serialized {
+            guard self.club.id == target, self.isAdmin else { throw ClubFailure("Organizer access required.") }
             if self.isPreview {
-                guard self.events.first(where: { $0.id == eventID })?.canceledAt == nil else { throw ClubFailure("This event was canceled.") }
-                guard let i = self.state.tickets.firstIndex(where: { $0.eventID == eventID && $0.code == code.uppercased() }) else {
-                    throw ClubFailure("No matching ticket for this event.")
-                }
-                guard !self.state.tickets[i].checkedIn else { throw ClubFailure("This ticket has already been checked in.") }
-                var sample = self.state
-                sample.tickets[i].checkedIn = true
-                try self.persist(sample)
-                return self.me.name
+                guard let event = self.events.first(where: { $0.id == eventID }),
+                      event.acceptsCheckIn else { throw ClubFailure("This event is closed for check-in.") }
+                guard code == MemberPass.sampleCode else { throw ClubFailure("No member of this club matches that code.") }
+                let status: EventMemberStatus.Status
+                if let i = self.state.tickets.firstIndex(where: { $0.eventID == eventID }) {
+                    if self.state.tickets[i].checkedIn { status = .alreadyCheckedIn }
+                    else if admit {
+                        var sample = self.state
+                        sample.tickets[i].checkedIn = true
+                        try self.persist(sample)
+                        status = .checkedIn
+                    } else { status = .going }
+                } else { status = .noRSVP }
+                return EventMemberStatus(memberID: self.me.id, name: self.me.name, kind: self.me.effectiveKind() ?? self.me.kind, status: status)
             }
-            let data = try await self.request("rest/v1/rpc/check_in", body: try self.encode(["c": self.club.id, "eid": eventID, "ticket_code": code]))
-            let name = try JSONDecoder().decode(String.self, from: data)
-            // A successful check-in is final even if the follow-up refresh is offline.
-            if let index = self.state.tickets.firstIndex(where: { $0.eventID == eventID && $0.code == code.uppercased() }) {
+            struct Lookup: Encodable { let c: String; let eid: String; let member_code: String; let admit: Bool }
+            let data = try await self.rpc("event_member_status", body: self.encode(Lookup(c: target, eid: eventID, member_code: code, admit: admit)))
+            let result = try JSONDecoder().decode(EventMemberStatus.self, from: data)
+            if result.memberID == self.me.id, [.alreadyCheckedIn, .checkedIn].contains(result.status),
+               let index = self.state.tickets.firstIndex(where: { $0.eventID == eventID }) {
                 self.state.tickets[index].checkedIn = true
             }
-            return name
+            return result
         }
     }
 
-    func walletPass(eventID: String) async throws -> Data {
-        guard events.first(where: { $0.id == eventID })?.canceledAt == nil else { throw ClubFailure("This event was canceled.") }
-        guard let ticket = tickets.first(where: { $0.eventID == eventID }) else { throw ClubFailure("RSVP to this event first.") }
-        guard walletAvailable(for: ticket) else { throw ClubFailure("A Wallet pass is unavailable for this ticket.") }
-        if isPreview {
-            if !auth.hasSession {
-                guard let url = Bundle.main.url(forResource: "CoffeeAtTheMajlis", withExtension: "pkpass") else {
-                    throw ClubFailure("The sample Wallet pass is unavailable.")
-                }
-                return try Data(contentsOf: url)
-            }
-            struct SamplePass: Encodable { let sample: Bool; let eventID: String; let sampleTicketID: String }
-            return try await request("functions/v1/event-pass", body: encode(SamplePass(sample: true, eventID: eventID, sampleTicketID: ticket.id)))
-        }
-        return try await request("functions/v1/event-pass", body: encode(["eventID": eventID, "clubID": club.id]))
-    }
-
-    private func serialized<T>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
+    func serialized<T>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
         let earlier = pending
         let generation = accessGeneration
         let task = Task { @MainActor in
@@ -605,7 +633,7 @@ final class ClubStore {
         activate(revised)
     }
 
-    private func persist(_ sample: CommunityState) throws {
+    func persist(_ sample: CommunityState) throws {
         guard var library = sampleClubs else { throw ClubFailure("Open the sample community first.") }
         let revised = library.updateMembership(sample, previousProfile: me)
         defaults.set(try JSONEncoder().encode(library), forKey: libraryKey)
@@ -671,6 +699,58 @@ final class ClubStore {
         var errorDescription: String? {
             if code == "23514" { return "One of the fields is too long or outside its allowed range. Shorten it and try again." }
             return message ?? error ?? "CampuSync couldn’t complete this request."
+        }
+    }
+}
+
+extension ClubStore {
+    func announcementBoard(_ id: String) async throws -> AnnouncementBoardData {
+        guard phase == .community, catalog.contains(where: { $0.id == id && $0.joined }) else {
+            throw ClubFailure("Club membership required.")
+        }
+        if isPreview { return sampleClubs?.memberships[id]?.sampleAnnouncementBoard ?? AnnouncementBoardData() }
+        return try JSONDecoder().decode(AnnouncementBoardData.self, from: await rpc("announcement_board", body: encode(["c": id])))
+    }
+
+    func setAnnouncementPush(_ id: String, enabled: Bool) async throws -> AnnouncementBoardData {
+        struct Input: Encodable { let c: String; let enabled: Bool }
+        return try await serialized {
+            guard self.phase == .community, self.catalog.contains(where: { $0.id == id && $0.joined }) else {
+                throw ClubFailure("Club membership required.")
+            }
+            if self.isPreview {
+                guard self.club.id == id else { throw ClubFailure("Open this club again.") }
+                var sample = self.state
+                var board = sample.sampleAnnouncementBoard ?? AnnouncementBoardData()
+                board.pushEnabled = enabled
+                sample.sampleAnnouncementBoard = board
+                try self.persist(sample)
+                return board
+            }
+            let data = try await self.rpc("set_announcement_push", body: self.encode(Input(c: id, enabled: enabled)))
+            return try JSONDecoder().decode(AnnouncementBoardData.self, from: data)
+        }
+    }
+
+    func publishAnnouncement(_ id: String, id postID: UUID, title: String, message: String) async throws -> AnnouncementBoardData {
+        struct Input: Encodable { let c: String; let post_id: UUID; let title: String; let body: String }
+        return try await serialized {
+            guard self.canPublishAnnouncements(in: id) else { throw ClubFailure("Current club leadership or e-board membership required.") }
+            let title = title.communityTrimmed, message = message.communityTrimmed
+            guard (1...100).contains(title.unicodeScalars.count), (1...2000).contains(message.unicodeScalars.count) else { throw ClubFailure("Use a title of up to 100 characters and a message of up to 2,000 characters.") }
+            if self.isPreview {
+                guard self.club.id == id else { throw ClubFailure("Open this club again.") }
+                var sample = self.state
+                var board = sample.sampleAnnouncementBoard ?? AnnouncementBoardData()
+                if !board.posts.contains(where: { $0.id == postID }) {
+                    board.posts.insert(.init(id: postID, title: title, body: message, postedAt: Date.now.timeIntervalSince1970), at: 0)
+                }
+                sample.sampleAnnouncementBoard = board
+                try self.persist(sample)
+                return board
+            }
+            let data = try await self.rpc("publish_announcement", body: self.encode(Input(c: id, post_id: postID, title: title, body: message)))
+            return try JSONDecoder().decode(AnnouncementBoardData.self, from: data)
         }
     }
 }

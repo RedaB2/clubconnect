@@ -60,11 +60,11 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Your first club"].exists)
         capture("Choose your first club")
         app.buttons["onboarding-join"].tap()
-        XCTAssertTrue(app.tabBars.buttons["Events"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20))
         app.terminate()
         app.launchArguments = []
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Events"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20))
         XCTAssertFalse(app.textFields["onboarding-name"].exists)
     }
 
