@@ -21,8 +21,8 @@ struct FirstRunIntroduction: View {
 
             GeometryReader { geometry in
                 TabView(selection: $page) {
-                    introduction(0, title: "See what’s on at your club.",
-                        detail: "Browse upcoming meetups, find the time and place, and add one to your calendar.",
+                    introduction(0, title: "Stay in the loop.",
+                        detail: "Catch board updates, vote in polls and RSVP to events from your community feed.",
                         size: geometry.size) {
                         if let event = Self.sample.events.first {
                             IntroductionEvent(club: Self.sample.club, event: event)
@@ -38,7 +38,7 @@ struct FirstRunIntroduction: View {
                     }
                     .tag(1)
                     introduction(2, title: "Meet your club’s alumni.",
-                        detail: "Find students and alumni by major or interest, open a profile, and send a private message.",
+                        detail: "Find people who share your interests. Say hello in the community chat or send a private message.",
                         size: geometry.size) {
                         if let member = Self.sample.members.first(where: { $0.id == "demo-yasmin" }) {
                             IntroductionConversation(member: member)

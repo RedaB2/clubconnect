@@ -27,10 +27,17 @@ begin
     assert (state->'club'->>'admissionsOpen')::boolean is true;
     event_entry := jsonb_build_object('id',event_id,'title','Gathering','location','Campus',
         'startsAt',now()+interval '1 day','endsAt',now()+interval '1 day 2 hours','category','Social','summary','');
-    perform public.save_event(event_entry,club_id);
+    state := public.save_event(event_entry,club_id);
+    assert (state->'events'->0->>'postedAt')::timestamptz = now();
+    state := public.save_club(state->'club'||'{"rules":"Ask before sharing."}',club_id);
+    assert state->'club'->>'rules' = 'Ask before sharing.';
+    state := public.save_club((state->'club')-'rules',club_id);
+    assert state->'club'->>'rules' = 'Ask before sharing.', 'Older clients must preserve community rules';
 
     perform set_config('request.jwt.claims',jsonb_build_object('sub',member_id,'role','authenticated')::text,true);
     state := public.enroll_student(club_id,'Member','spring',extract(year from now())::integer+2,'junior');
+    assert exists(select from jsonb_array_elements(public.club_catalog()) listing
+        where listing->'club'->>'id'=club_id and listing->>'memberCount'='2' and not (listing->'club' ? 'rules'));
     state := public.set_rsvp(event_id,true,club_id);
     ticket_code := public.my_member_pass()->>'code';
     assert ticket_code is not null;

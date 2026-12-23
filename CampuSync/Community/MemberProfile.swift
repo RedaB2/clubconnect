@@ -153,6 +153,7 @@ private struct OrganizerInvitationView: View {
 }
 
 struct MemberProfile<Footer: View>: View {
+    @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
     let member: Member
     @ViewBuilder var footer: () -> Footer
@@ -177,14 +178,21 @@ struct MemberProfile<Footer: View>: View {
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(theme.accent)
                         }
+                        if !member.major.isEmpty {
+                            Text(member.major)
+                                .font(.subheadline)
+                                .foregroundStyle(theme.ink.opacity(0.82))
+                        }
                         Text(member.effectiveKind()?.communityTitle ?? "Graduation term needed")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(theme.ink.opacity(0.76))
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .foregroundStyle(theme.accent)
+                            .background(theme.surface, in: Capsule())
                     }
                 }
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
+                .padding(.vertical, 18)
                 .padding(.horizontal, 12)
                 .background {
                     RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -193,33 +201,39 @@ struct MemberProfile<Footer: View>: View {
             }
             .listRowBackground(Color.clear)
             .listRowInsets(.init(top: 4, leading: 0, bottom: 6, trailing: 0))
+            // Put the direct message action near the portrait. Account actions stay at the bottom.
+            if member.id != store.me.id { footer() }
             if !member.bio.isEmpty {
-                Section("About") { Text(member.bio).textSelection(.enabled) }.listRowBackground(theme.surface)
+                Section { Text(member.bio).textSelection(.enabled) }
+                header: { ProfileHeading("About") }
+                .listRowBackground(theme.surface)
             }
+            if !member.topics.isEmpty {
+                Section {
+                    ProfileTopics(topics: member.topics, shared: member.id == store.me.id ? [] : Set(store.me.topics))
+                } header: { ProfileHeading("Interests") }
+                .listRowBackground(theme.surface)
+            }
+            ProfileCommunities(memberID: member.id)
+                .id(member.id)
             if let graduation = member.graduationLabel {
-                Section("Education") {
+                Section {
                     LabeledContent("Graduation", value: graduation)
                     if member.effectiveKind() == .student, let standing = member.classStanding {
                         LabeledContent("Class standing", value: standing.title)
                     }
-                }.listRowBackground(theme.surface)
-            }
-            if !member.major.isEmpty {
-                Section("Major") { Label(member.major, systemImage: "graduationcap").labelStyle(CommunityFieldLabelStyle()) }.listRowBackground(theme.surface)
-            }
-            if !member.interests.isEmpty {
-                Section("Interests") {
-                    ForEach(Array(member.interests.enumerated()), id: \.offset) { _, interest in
-                        Text(interest)
-                    }
-                }.listRowBackground(theme.surface)
+                } header: { ProfileHeading("Education") }
+                .listRowBackground(theme.surface)
             }
             if !member.experience.isEmpty {
-                Section("Experience") { Text(member.experience).textSelection(.enabled) }.listRowBackground(theme.surface)
+                Section { Text(member.experience).textSelection(.enabled) }
+                header: { ProfileHeading("Experience") }
+                .listRowBackground(theme.surface)
             }
-            footer()
+            if member.id == store.me.id { footer() }
         }
         .listStyle(.insetGrouped)
+        .listSectionSpacing(16)
         .brandListBackground()
     }
 }
@@ -228,11 +242,73 @@ extension MemberProfile where Footer == EmptyView {
     init(member: Member) { self.init(member: member) { EmptyView() } }
 }
 
-private struct CommunityFieldLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 10) {
-            configuration.icon.foregroundStyle(.tint)
-            configuration.title
+private struct ProfileHeading: View {
+    @Environment(\.brandTheme) private var theme
+    let title: LocalizedStringKey
+    init(_ title: LocalizedStringKey) { self.title = title }
+
+    var body: some View {
+        Text(title).font(BrandTypography.title3).textCase(nil).foregroundStyle(theme.ink)
+    }
+}
+
+/// Other profiles expose the intersection of two memberships. A direct-message
+/// profile can belong to a different club from the currently selected directory.
+private struct ProfileCommunities: View {
+    @Environment(ClubStore.self) private var store
+    @Environment(\.brandTheme) private var theme
+    let memberID: String
+    @State private var sharedIDs: Set<String>?
+    @State private var failed = false
+
+    private var mine: Bool { memberID == store.me.id }
+    private var joined: [ClubListing] { store.catalog.filter(\.joined) }
+
+    var body: some View {
+        let communities = joined.filter { mine || sharedIDs?.contains($0.id) == true }
+        Section {
+            ForEach(communities) { entry in
+                HStack(spacing: 12) {
+                    ClubBadge(club: entry.club, side: 38).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(entry.club.name).font(.headline)
+                        if mine {
+                            Text(entry.role.title).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("profile-community-" + entry.id)
+            }
+            if !mine && !failed && sharedIDs == nil {
+                ProgressView("Loading shared communities…")
+            }
+            if failed {
+                Button("Retry loading shared communities") { Task { await loadShared() } }
+            }
+        } header: {
+            if !communities.isEmpty || failed { ProfileHeading(mine ? "My communities" : "Shared communities") }
+        }
+        .listRowBackground(theme.surface)
+        .task(id: joined.map(\.id)) { await loadShared() }
+    }
+
+    private func loadShared() async {
+        guard !mine else { return }
+        if store.isPreview {
+            sharedIDs = Set(joined.filter { entry in
+                store.sampleMessageMembers(in: entry.id).contains { $0.id == memberID }
+            }.map(\.id))
+            return
+        }
+        do {
+            let body = try JSONEncoder().encode(["person": memberID])
+            let result = try await store.rpc("shared_communities", body: body)
+            try Task.checkCancellation()
+            sharedIDs = try JSONDecoder().decode(Set<String>.self, from: result)
+            failed = false
+        } catch {
+            if !Task.isCancelled { failed = true }
         }
     }
 }
@@ -242,14 +318,16 @@ struct ProfileEditor: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Member
-    @State private var interests: String
+    private let initialTopics: [ProfileInterest]
+    @State private var interests: [ProfileInterest]
     @State private var loadingImage = false
     @State private var saving = false
     @State private var problem: String?
 
     init(member: Member) {
         _draft = State(initialValue: member)
-        _interests = State(initialValue: member.interests.joined(separator: ", "))
+        initialTopics = member.topics
+        _interests = State(initialValue: initialTopics)
     }
 
     var body: some View {
@@ -268,6 +346,18 @@ struct ProfileEditor: View {
                     TextField("About you", text: $draft.bio, axis: .vertical)
                         .lineLimit(2...6)
                 }.listRowBackground(theme.surface)
+                Section {
+                    NavigationLink {
+                        InterestPicker(selection: $interests, hasOlderEntries: draft.interests.count != initialTopics.count)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label("Interests", systemImage: "sparkles").font(.headline)
+                            Text(interests.isEmpty ? "Find people with shared interests" : interests.map(\.rawValue).joined(separator: " · "))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("edit-interests")
+                }.listRowBackground(theme.surface)
                 GraduationFields(term: $draft.graduationTerm, year: $draft.graduationYear, standing: $draft.classStanding, alumniOnly: store.isAlumniAccount)
                 if store.me.effectiveKind() == .student, draft.effectiveKind() == .alumni,
                    store.catalog.contains(where: { $0.isAdmin }) {
@@ -277,14 +367,8 @@ struct ProfileEditor: View {
                              : "Saving this graduation term ends your club admin roles.")
                     }.listRowBackground(theme.surface)
                 }
-                Section {
-                    TextField("Interests", text: $interests, axis: .vertical)
-                        .lineLimit(1...4)
-                } footer: {
-                    Text("Separate your interests with commas.")
-                }.listRowBackground(theme.surface)
                 Section("Experience") {
-                    TextField("Work, projects, or campus involvement", text: $draft.experience, axis: .vertical)
+                    TextField("What you’ve worked on", text: $draft.experience, axis: .vertical)
                         .lineLimit(3...8)
                 }.listRowBackground(theme.surface)
             }
@@ -297,6 +381,7 @@ struct ProfileEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .disabled(saving || loadingImage || draft.name.communityTrimmed.isEmpty ||
+                                  (interests != initialTopics && interests.count > ProfileInterest.limit) ||
                                   !draft.hasCompleteAcademicProfile() || (store.isAlumniAccount && draft.effectiveKind() != .alumni) || !GraduationTerm.validYears.contains(draft.graduationYear ?? 0))
                 }
             }
@@ -318,10 +403,7 @@ struct ProfileEditor: View {
         update.major = draft.major.communityTrimmed
         update.bio = draft.bio.communityTrimmed
         update.experience = draft.experience.communityTrimmed
-        var seen = Set<String>()
-        update.interests = interests.split(separator: ",").map { String($0).communityTrimmed }.filter { interest in
-            !interest.isEmpty && seen.insert(interest.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)).inserted
-        }
+        if interests != initialTopics { update.interests = interests.map(\.rawValue) }
         saving = true
         Task {
             do {

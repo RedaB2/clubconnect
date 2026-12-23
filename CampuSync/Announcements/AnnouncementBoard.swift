@@ -113,7 +113,7 @@ struct AnnouncementBoard: View {
     }
 }
 
-private struct AnnouncementComposer: View {
+struct AnnouncementComposer: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.brandTheme) private var theme
@@ -155,5 +155,35 @@ private struct AnnouncementComposer: View {
                 }
             }.disabled(saving)
         }.interactiveDismissDisabled(saving)
+    }
+}
+
+struct AnnouncementDetail: View {
+    @Environment(ClubStore.self) private var store
+    @Environment(\.brandTheme) private var theme
+    let post: ClubAnnouncement
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(post.title).font(BrandTypography.title).accessibilityAddTraits(.isHeader)
+                Label(store.club.name + " board", systemImage: "megaphone.fill")
+                    .font(.headline).foregroundStyle(theme.accent)
+                Text(Date(timeIntervalSince1970: post.postedAt).formatted(date: .abbreviated, time: .shortened))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Text(post.body).textSelection(.enabled).lineSpacing(3)
+                Divider()
+                NavigationLink {
+                    AnnouncementBoard(club: store.club)
+                } label: {
+                    Label("All announcements and alerts", systemImage: "bell")
+                        .frame(minHeight: 44)
+                }
+            }
+            .padding(22).frame(maxWidth: 640, alignment: .leading)
+            .background(theme.surface, in: .rect(cornerRadius: 22)).padding()
+        }
+        .frame(maxWidth: .infinity).background(theme.canvas)
+        .navigationTitle("Board update").navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -9,7 +9,8 @@ final class PilotFlowTests: XCTestCase {
 
     func testOrganizerPublishesEventAndChecksInMember() throws {
         let app = launchDemo()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["my-events"].tap()
         XCTAssertTrue(app.buttons["Create event"].waitForExistence(timeout: 5))
         attachScreenshot("Events on iPhone")
 
@@ -71,8 +72,10 @@ final class PilotFlowTests: XCTestCase {
         XCTAssertFalse(app.buttons["Cancel RSVP"].exists)
         app.buttons["Done"].tap()
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["My events"].tap()
-        XCTAssertTrue(event.waitForExistence(timeout: 5))
+        app.buttons["my-events"].tap()
+        XCTAssertTrue(app.navigationBars["My events"].waitForExistence(timeout: 5))
+        attachScreenshot("Canceled RSVP in My events")
+        XCTAssertTrue(app.buttons["event-a1000000-0000-4000-8000-000000000001"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(event.label.contains("Canceled"))
     }
 
@@ -136,7 +139,7 @@ final class PilotFlowTests: XCTestCase {
 
     func testCalendarEditorContainsSelectedEvent() {
         let app = launchDemo()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         app.buttons["event-a1000000-0000-4000-8000-000000000001"].tap()
         app.buttons["Add to Calendar"].tap()
 
@@ -152,7 +155,7 @@ final class PilotFlowTests: XCTestCase {
         defer { device.appearance = original }
         let app = launchDemo()
         device.appearance = .dark
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         app.buttons["event-a1000000-0000-4000-8000-000000000001"].tap()
         XCTAssertTrue(app.buttons["RSVP"].waitForExistence(timeout: 5))
         attachScreenshot("Event detail in dark mode")
@@ -161,7 +164,8 @@ final class PilotFlowTests: XCTestCase {
 
     func testLargeTextEventNavigationAndAccessibility() throws {
         let app = launchDemo(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["my-events"].tap()
         XCTAssertTrue(app.buttons["event-filter-menu"].waitForExistence(timeout: 5))
         attachScreenshot("Events at largest accessibility size")
         try auditVisibleControls(in: app)

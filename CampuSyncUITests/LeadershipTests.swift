@@ -9,7 +9,10 @@ final class LeadershipTests: XCTestCase {
 
     func testEBoardCanAnnounceWithoutManagingClub() {
         let app = sample(["-CampuSyncEBoardMember"])
+        app.buttons["create-post"].tap()
+        XCTAssertTrue(app.buttons["New poll"].exists)
         XCTAssertFalse(app.buttons["Create event"].exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).tap()
         app.tabBars.buttons["Clubs"].tap()
         app.buttons["select-club-menasa"].tap()
         XCTAssertFalse(app.buttons["Edit club"].exists)
@@ -87,7 +90,7 @@ final class LeadershipTests: XCTestCase {
         XCTAssertFalse(app.buttons["Add admin"].exists)
         app.buttons["Done"].tap()
         XCTAssertFalse(app.buttons["Campus Cinema · Review ownership offer"].exists)
-        XCTAssertFalse(app.buttons["Create event"].exists)
+        XCTAssertFalse(app.buttons["create-post"].exists)
     }
 
     func testEditingGraduationRequiresSuccessionInBothOwnedClubs() throws {
@@ -115,9 +118,9 @@ final class LeadershipTests: XCTestCase {
         XCTAssertTrue(app.buttons["Choose successor"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Add admin"].exists)
         app.buttons["Done"].tap()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.buttons["Switch club, MENASA"].exists)
-        XCTAssertFalse(app.buttons["Create event"].exists)
+        XCTAssertFalse(app.buttons["create-post"].exists)
     }
 
     func testOwnerApproachingGraduationCanTransferWhileStillManagingEvents() throws {
@@ -130,7 +133,7 @@ final class LeadershipTests: XCTestCase {
         let app = sample(["-CampuSyncGraduatingOwner"])
         let reminder = app.buttons["MENASA · Plan your graduation handoff"]
         XCTAssertEqual(reminder.exists, Date.now >= start)
-        XCTAssertTrue(app.buttons["Create event"].exists)
+        XCTAssertTrue(app.buttons["create-post"].exists)
         if reminder.exists {
             reminder.tap()
             XCTAssertTrue(app.buttons["Choose successor"].waitForExistence(timeout: 5))
@@ -145,7 +148,7 @@ final class LeadershipTests: XCTestCase {
         app.buttons["Offer ownership"].tap()
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["MENASA · Ownership offer pending"].exists)
-        XCTAssertFalse(app.buttons["Create event"].exists)
+        XCTAssertFalse(app.buttons["create-post"].exists)
     }
 
     func testOwnerReviewsAllOwnedClubsBeforeDeletingAccount() throws {

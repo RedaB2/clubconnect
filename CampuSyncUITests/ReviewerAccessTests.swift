@@ -24,6 +24,7 @@ final class ReviewerAccessTests: XCTestCase {
         reveal(explore, in: app)
         explore.tap()
 
+        app.buttons["create-post"].tap()
         let create = app.buttons["Create event"]
         XCTAssertTrue(create.waitForExistence(timeout: 8))
         create.tap()

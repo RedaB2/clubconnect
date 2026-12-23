@@ -16,7 +16,7 @@ struct EventTicketView: View {
                 if let event = store.events.first(where: { $0.id == eventID }),
                    let ticket = store.tickets.first(where: { $0.eventID == eventID }) {
                     VStack(spacing: 14) {
-                        Label(event.canceledAt != nil ? "Event canceled" : (ticket.checkedIn ? "Checked in" : "Going"),
+                        Label(ticket.status(for: event),
                               systemImage: event.canceledAt == nil ? "checkmark.circle.fill" : "calendar.badge.minus")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
                         Text(event.title).font(BrandTypography.title).multilineTextAlignment(.center)

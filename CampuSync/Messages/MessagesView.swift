@@ -10,11 +10,12 @@ struct MessageMemberButton: View {
 
 // Navigation identity includes the club so the same person can appear in two separate threads.
 private struct MessageDestination: Hashable {
-    var member: Member
+    // A community chat has no individual recipient.
+    var member: Member?
     var club: Club
 
-    static func == (lhs: Self, rhs: Self) -> Bool { lhs.member.id == rhs.member.id && lhs.club.id == rhs.club.id }
-    func hash(into hasher: inout Hasher) { hasher.combine(club.id); hasher.combine(member.id) }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.member?.id == rhs.member?.id && lhs.club.id == rhs.club.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(club.id); hasher.combine(member?.id) }
 }
 
 struct MessagesView: View {
@@ -40,6 +41,10 @@ private struct MessageInboxContent: View {
     @Binding var filter: String?
     @State private var page: [InboxConversation] = []
     @State private var rows: [InboxConversation] = []
+    @State private var previews: [String: CommunityMessage] = [:]
+    @State private var previewRequest = UUID()
+    @State private var previewProblem: String?
+    @State private var showAllChats = false
     @State private var older = false
     @State private var loading = true
     @State private var busy = false
@@ -52,6 +57,16 @@ private struct MessageInboxContent: View {
 
     private var account: AccountMessageInbox { AccountMessageInbox(store: store, clubFilter: filter) }
     private var filterName: String { clubs.first { $0.id == filter }?.name ?? "All clubs" }
+    private var visibleChats: [Club] {
+        let term = query.communityTrimmed
+        return clubs.filter { club in
+            guard filter == nil || filter == club.id else { return false }
+            let preview = previews[club.id]
+            return term.isEmpty || club.name.localizedStandardContains(term)
+                || preview?.senderName.localizedStandardContains(term) == true
+                || preview?.body.localizedStandardContains(term) == true
+        }.sorted { (previews[$0.id]?.sentAt ?? .distantPast) > (previews[$1.id]?.sentAt ?? .distantPast) }
+    }
     private var visible: [InboxConversation] {
         let term = query.communityTrimmed
         return rows.filter { row in
@@ -63,6 +78,8 @@ private struct MessageInboxContent: View {
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $compactColumn) {
             List(selection: $selected) {
+                let chats = visibleChats
+                if !chats.isEmpty || previewProblem != nil { chatSection(chats) }
                 if let problem {
                     Section {
                         Label(problem, systemImage: "exclamationmark.circle")
@@ -77,19 +94,21 @@ private struct MessageInboxContent: View {
                         ForEach(clubs) { club in
                             if let conversations = byClub[club.id] { conversationRows(conversations, showClub: true) }
                         }
-                    } header: { heading("Unread") }
+                    } header: { heading("Direct messages") }
                 }
                 let read = Dictionary(grouping: filtered.filter { $0.unread == 0 }, by: \.clubID)
                 ForEach(clubs) { club in
                     if let conversations = read[club.id] {
-                        Section { conversationRows(conversations, showClub: false) } header: { heading(club.name) }
+                        Section { conversationRows(conversations, showClub: false) } header: {
+                            heading(unread.isEmpty && (clubs.count == 1 || filter != nil) ? "Direct messages" : club.name)
+                        }
                     }
                 }
                 if filtered.isEmpty {
                     if loading { ProgressView("Loading messages").listRowBackground(Color.clear) }
-                    else if !query.communityTrimmed.isEmpty { ContentUnavailableView.search(text: query).listRowBackground(Color.clear) }
-                    else if problem == nil {
-                        ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.bubble.right",
+                    else if !query.communityTrimmed.isEmpty && chats.isEmpty { ContentUnavailableView.search(text: query).listRowBackground(Color.clear) }
+                    else if problem == nil && query.communityTrimmed.isEmpty {
+                        ContentUnavailableView("No direct messages yet", systemImage: "bubble.left.and.bubble.right",
                             description: Text(filter == nil ? "Start a conversation with someone in your clubs." : "Start a conversation in " + filterName + "."))
                             .listRowBackground(Color.clear)
                     }
@@ -120,11 +139,29 @@ private struct MessageInboxContent: View {
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, club or latest message")
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 520)
-            .refreshable { await reload() }
+            .refreshable { await reloadChats(); await reload() }
+            .task(id: scene == .active) {
+                guard scene == .active else { return }
+                // One bounded request for all previews, without opening a socket per club.
+                while !Task.isCancelled {
+                    await reloadChats()
+                    guard !store.isPreview else { return }
+                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                }
+            }
         } detail: {
             if let selected {
-                MessageThreadView(member: selected.member, club: selected.club) { await reload() }
+                if let member = selected.member {
+                    MessageThreadView(member: member, club: selected.club) { await reload() }
+                        .id(selected)
+                } else {
+                    CommunityChatView(club: selected.club) { latest in
+                        previewRequest = UUID()
+                        previews[selected.club.id] = latest
+                    }
+                    .brandScope(selected.club)
                     .id(selected)
+                }
             } else {
                 ContentUnavailableView("Your conversations", systemImage: "bubble.left.and.bubble.right",
                     description: Text("Select a conversation or write to a club member."))
@@ -149,6 +186,44 @@ private struct MessageInboxContent: View {
 
     private func heading(_ title: String) -> some View {
         Text(title).font(BrandTypography.title3).foregroundStyle(theme.ink).textCase(nil)
+    }
+
+    private func chatSection(_ chats: [Club]) -> some View {
+        Section {
+            ForEach(showAllChats || !query.communityTrimmed.isEmpty ? chats : Array(chats.prefix(3))) { club in
+                let destination = MessageDestination(member: nil, club: club)
+                NavigationLink(value: destination) {
+                    CommunityChatRow(club: club, latest: previews[club.id])
+                }
+                .listRowBackground(selected == destination ? theme.wash : theme.surface)
+                .accessibilityIdentifier("community-chat-" + club.id)
+            }
+            if chats.count > 3 && query.communityTrimmed.isEmpty {
+                Button(showAllChats ? "Show fewer chats" : "Show all \(chats.count) chats") {
+                    withAnimation { showAllChats.toggle() }
+                }.listRowBackground(theme.surface)
+            }
+            if let previewProblem {
+                Text(previewProblem).font(.footnote).listRowBackground(theme.surface)
+                Button("Retry chat previews") { Task { await reloadChats() } }.listRowBackground(theme.surface)
+            }
+        } header: { heading("Community chats") }
+    }
+
+    private func reloadChats() async {
+        let request = UUID()
+        previewRequest = request
+        do {
+            let fresh = try await account.chatPreviews()
+            guard request == previewRequest else { return }
+            previews = Dictionary(uniqueKeysWithValues: fresh.map { ($0.clubID, $0) })
+            previewProblem = nil
+        } catch is CancellationError { return }
+        catch {
+            guard !Task.isCancelled, request == previewRequest else { return }
+            previews = [:]
+            previewProblem = error.localizedDescription
+        }
     }
 
     @ViewBuilder private func conversationRows(_ rows: [InboxConversation], showClub: Bool) -> some View {
@@ -215,46 +290,79 @@ private struct MessageInboxContent: View {
         }
     }
 }
+
+private struct CommunityChatRow: View {
+    @Environment(ClubStore.self) private var store
+    let club: Club
+    let latest: CommunityMessage?
+
+    private var subtitle: String {
+        guard let latest else { return "Chat with everyone in \(club.name)" }
+        let author = latest.sender == store.me.id ? "You" : latest.senderName
+        return "\(author): \(latest.body)"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 13) {
+            ClubBadge(club: club, side: 48)
+            InboxSummary(name: club.name, date: latest?.sentAt, subtitle: subtitle)
+        }
+        .padding(.vertical, 7)
+    }
+}
+
 private struct ConversationRow: View {
-    @Environment(\.brandTheme) private var theme
-    @Environment(\.dynamicTypeSize) private var typeSize
     let member: Member
     let thread: InboxConversation
     let mine: Bool
     let clubName: String?
 
-    private var timestamp: String {
-        let date = thread.latest.sentAt
+    var body: some View {
+        HStack(alignment: .top, spacing: 13) {
+            MemberPortrait(name: member.name, imageData: member.photoData, diameter: 48)
+            InboxSummary(name: member.name, date: thread.latest.sentAt, subtitle: (mine ? "You: " : "") + thread.latest.body,
+                         clubName: clubName, unread: thread.unread)
+        }
+        .padding(.vertical, 7)
+    }
+}
+
+private struct InboxSummary: View {
+    @Environment(\.brandTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let name: String
+    let date: Date?
+    let subtitle: String
+    var clubName: String? = nil
+    var unread = 0
+
+    private func timestamp(_ date: Date) -> String {
         if Calendar.current.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
         if Calendar.current.isDateInYesterday(date) { return String(localized: "Yesterday") }
         return date.formatted(.dateTime.month(.abbreviated).day().year())
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 13) {
-            MemberPortrait(name: member.name, imageData: member.photoData, diameter: 52)
-            VStack(alignment: .leading, spacing: 5) {
-                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
-                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 7))
-                layout {
-                    Text(member.name).font(.headline).foregroundStyle(theme.ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(timestamp).font(.caption).foregroundStyle(theme.ink.opacity(0.72))
-                }
-                if let clubName { Text(clubName).font(.caption.weight(.semibold)).foregroundStyle(theme.ink.opacity(0.76)) }
-                Text((mine ? "You: " : "") + thread.latest.body)
-                    .font(.subheadline)
-                    .foregroundStyle(theme.ink.opacity(thread.unread > 0 ? 0.94 : 0.76))
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
-                if thread.unread > 0 {
-                    HStack(spacing: 5) {
-                        Circle().fill(theme.accent).frame(width: 6, height: 6)
-                        Text("\(thread.unread) unread").font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
-                    }
+        VStack(alignment: .leading, spacing: 5) {
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 7))
+            layout {
+                Text(name).font(.headline).foregroundStyle(theme.ink)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let date { Text(timestamp(date)).font(.caption).foregroundStyle(theme.ink.opacity(0.72)) }
+            }
+            if let clubName { Text(clubName).font(.caption.weight(.semibold)).foregroundStyle(theme.ink.opacity(0.76)) }
+            Text(subtitle)
+                .font(.subheadline)
+                .foregroundStyle(theme.ink.opacity(unread > 0 ? 0.94 : 0.76))
+                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            if unread > 0 {
+                HStack(spacing: 5) {
+                    Circle().fill(theme.accent).frame(width: 6, height: 6)
+                    Text("\(unread) unread").font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
                 }
             }
         }
-        .padding(.vertical, 7)
     }
 }
 

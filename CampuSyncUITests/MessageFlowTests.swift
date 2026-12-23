@@ -80,7 +80,7 @@ final class MessageFlowTests: XCTestCase {
         XCTAssertTrue(yasmin.waitForExistence(timeout: 5))
         XCTAssertLessThan(omar.frame.minY, yasmin.frame.minY, "Unread Cinema conversation stays above the read MENASA conversation.")
         capture("Inbox across two clubs")
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.buttons["Switch club, Campus Cinema"].waitForExistence(timeout: 5))
     }
 
@@ -88,7 +88,7 @@ final class MessageFlowTests: XCTestCase {
         let app = openSample()
         app.buttons["People"].firstMatch.tap()
         let profile = app.descendants(matching: .any)["member-demo-yasmin"].firstMatch
-        XCTAssertTrue(profile.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["recommendation-demo-yasmin"].firstMatch.waitForExistence(timeout: 5), app.debugDescription)
         capture("People directory")
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5))

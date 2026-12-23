@@ -5,6 +5,7 @@ import Realtime
 struct MessageLiveUpdates {
     let store: ClubStore
     var club: String? = nil
+    var communityChat = false
 
     func listen(_ reconcile: @escaping @MainActor () async -> Bool) async {
         let member = store.me.id
@@ -36,7 +37,8 @@ struct MessageLiveUpdates {
             handleAppLifecycle: false
         )
         let client = RealtimeClientV2(url: PilotConfiguration.url.appending(path: "realtime/v1"), options: options)
-        let topic = club.map { "mail:\(member.lowercased()):\($0)" } ?? "inbox:\(member.lowercased())"
+        let topic = club.map { communityChat ? "club-chat:\($0)" : "mail:\(member.lowercased()):\($0)" }
+            ?? "inbox:\(member.lowercased())"
         let channel = client.channel(topic) { $0.isPrivate = true }
         // Keep one pending refresh, even when read receipts or multiple inserts arrive during a fetch.
         let (events, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))

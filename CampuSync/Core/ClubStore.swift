@@ -6,7 +6,7 @@ final class ClubStore {
     enum Phase { case loading, welcome, enrollment, alumniClubs, community, reconnect }
     private(set) var phase = Phase.loading
     private(set) var isPreview = false
-    private var state = CommunityState.sample()
+    private(set) var state = CommunityState.sample()
     var notice: String?
     var showAccountDeleted = false
     var suggestedName = ""
@@ -237,7 +237,7 @@ final class ClubStore {
         if !isPreview { defaults.set(id, forKey: activeKey) }
         let listing = (isPreview ? sampleClubs?.catalog : catalog)?.first { $0.id == id }
         let owned = state.role.map { $0 == .owner } ?? (listing?.isOwner == true)
-        let entry = ClubListing(club: fresh.club, joined: true, isAdmin: state.isAdmin, canJoin: fresh.club.admissionsOpen ?? listing?.canJoin ?? true,
+        let entry = ClubListing(club: fresh.club, memberCount: fresh.members.count, joined: true, isAdmin: state.isAdmin, canJoin: fresh.club.admissionsOpen ?? listing?.canJoin ?? true,
                                 pendingRequestCount: state.isAdmin ? listing?.pendingRequestCount : nil,
                                 isOwner: owned, isEBoard: state.isEBoard ?? listing?.isEBoard,
                                 incomingOwnership: listing?.incomingOwnership, outgoingOwnership: listing?.outgoingOwnership,
@@ -493,7 +493,9 @@ final class ClubStore {
                 throw ClubFailure("This event was canceled.")
             }
             sample.events.removeAll { $0.id == event.id }
-            sample.events.append(event)
+            var entry = event
+            entry.postedAt = entry.postedAt ?? .now
+            sample.events.append(entry)
             sample.events.sort { $0.startsAt < $1.startsAt }
         }
     }
@@ -564,7 +566,7 @@ final class ClubStore {
         }
     }
 
-    private func serialized<T>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
+    func serialized<T>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
         let earlier = pending
         let generation = accessGeneration
         let task = Task { @MainActor in
@@ -626,7 +628,7 @@ final class ClubStore {
         activate(revised)
     }
 
-    private func persist(_ sample: CommunityState) throws {
+    func persist(_ sample: CommunityState) throws {
         guard var library = sampleClubs else { throw ClubFailure("Open the sample community first.") }
         let revised = library.updateMembership(sample, previousProfile: me)
         defaults.set(try JSONEncoder().encode(library), forKey: libraryKey)

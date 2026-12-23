@@ -35,7 +35,7 @@ final class GuestWalletTests: XCTestCase {
         XCTAssertFalse(beforeRSVP.isEmpty)
         XCTAssertTrue(app.staticTexts["wallet-status"].exists)
         app.buttons["Done"].tap()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         app.buttons["event-a1000000-0000-4000-8000-000000000001"].tap()
         app.buttons["RSVP"].tap()
         app.buttons["Show member pass"].tap()

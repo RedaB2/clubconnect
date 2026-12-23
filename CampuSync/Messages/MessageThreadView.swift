@@ -5,7 +5,6 @@ struct MessageThreadView: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.scenePhase) private var scene
     @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.dynamicTypeSize) private var typeSize
     let member: Member
     let club: Club
     var refreshInbox: (() async -> Void)? = nil
@@ -19,7 +18,6 @@ struct MessageThreadView: View {
     @State private var needsRefresh = false
     @State private var problem: String?
     @State private var scrollTarget: String?
-    @FocusState private var composing: Bool
 
     var body: some View {
         ScrollViewReader { reader in
@@ -38,7 +36,7 @@ struct MessageThreadView: View {
                     }
                     ForEach(Array(transcript.enumerated()), id: \.element.id) { index, message in
                         if index == 0 || !Calendar.current.isDate(message.sentAt, inSameDayAs: transcript[index - 1].sentAt) {
-                            dayDivider(message.sentAt)
+                            MessageDayDivider(date: message.sentAt)
                         }
                         bubble(message).id(message.id)
                     }
@@ -53,7 +51,10 @@ struct MessageThreadView: View {
                 if let id { reader.scrollTo(id, anchor: .bottom) }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { composer }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem,
+                            retry: { Task { await refresh() } }, send: { Task { await send() } })
+        }
         .navigationTitle(member.name)
         .modifier(ThreadClubSubtitle(memberName: member.name, clubName: club.name))
         .navigationBarTitleDisplayMode(.inline)
@@ -89,85 +90,11 @@ struct MessageThreadView: View {
         return messages + queue.filter { !confirmed.contains($0.id) }
     }
 
-    private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.unicodeScalars.count <= 4000
-    }
-
-    private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let problem {
-                HStack {
-                    Text(problem).font(.footnote)
-                    Spacer()
-                    Button("Retry") { Task { await refresh() } }
-                }
-            }
-            HStack(alignment: .bottom, spacing: 3) {
-                TextField("Message", text: $draft, prompt: Text("Message").foregroundStyle(theme.ink.opacity(0.63)), axis: .vertical)
-                    .lineLimit(1...5).textFieldStyle(.plain).focused($composing)
-                    .foregroundStyle(theme.ink)
-                    .padding(.leading, 16).padding(.vertical, 12)
-                    .accessibilityLabel("Message to \(member.name)")
-                Button { Task { await send() } } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(canSend ? BrandTheme.label(on: theme.accent) : theme.ink.opacity(0.5))
-                        .frame(width: 34, height: 34)
-                        .background(canSend ? theme.accent : theme.wash, in: Circle())
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Send message")
-                .disabled(!canSend)
-            }
-            .padding(2)
-            .background(theme.surface, in: .rect(cornerRadius: 25))
-            .overlay {
-                RoundedRectangle(cornerRadius: 25).strokeBorder(theme.ink.opacity(0.2), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            if draft.unicodeScalars.count > 4000 { Text("Messages can contain up to 4,000 characters.").font(.caption) }
-        }
-        .frame(maxWidth: 710)
-        .padding(.horizontal, 14).padding(.vertical, 7)
-        .frame(maxWidth: .infinity)
-        .background(theme.canvas)
-    }
-
-    private func dayDivider(_ date: Date) -> some View {
-        HStack(spacing: 10) {
-            Rectangle().fill(theme.ink.opacity(0.16)).frame(height: 1)
-            Text(date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().year()))
-                .font(.caption.weight(.semibold)).foregroundStyle(theme.ink.opacity(0.72))
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            Rectangle().fill(theme.ink.opacity(0.16)).frame(height: 1)
-        }
-        .padding(.vertical, 4)
-        .accessibilityAddTraits(.isHeader)
-    }
-
     private func bubble(_ message: DirectMessage) -> some View {
         let mine = message.sender == store.me.id
         let waiting = queue.contains { $0.id == message.id }
         let status = waiting ? "Queued" : (mine && message.id == messages.last?.id ? (message.readAt == nil ? "Sent" : "Read") : "")
-        let bubbleShape = UnevenRoundedRectangle(topLeadingRadius: 19, bottomLeadingRadius: mine ? 19 : 5,
-            bottomTrailingRadius: mine ? 5 : 19, topTrailingRadius: 19)
-        let margin: CGFloat = typeSize.isAccessibilitySize ? 12 : 46
-        return HStack {
-            if mine { Spacer(minLength: margin) }
-            VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
-                Text(message.body).textSelection(.enabled)
-                    .foregroundStyle(mine ? BrandTheme.label(on: theme.accent) : theme.ink)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(mine ? theme.accent : theme.surface, in: bubbleShape)
-                HStack(spacing: 5) {
-                    Text(message.sentAt.formatted(date: .omitted, time: .shortened))
-                    if !status.isEmpty { Text(status) }
-                }.font(.caption).foregroundStyle(theme.ink.opacity(0.73))
-            }
-            if !mine { Spacer(minLength: margin) }
-        }
+        return MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, status: status)
             .contextMenu {
                 if waiting && !updating && problem != nil {
                     Button("Remove from outbox", role: .destructive) {
@@ -245,27 +172,5 @@ struct MessageThreadView: View {
             older = page.count == 40
             scrollTarget = first.id
         } catch { problem = error.localizedDescription }
-    }
-}
-
-
-private struct ThreadClubSubtitle: ViewModifier {
-    let memberName: String
-    let clubName: String
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) { content.navigationSubtitle(Text(clubName)) }
-        else {
-            content.toolbar {
-                ToolbarItem(placement: .principal) {
-                    VStack(spacing: 1) {
-                        Text(memberName).font(.headline)
-                        Text(clubName).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .lineLimit(1).accessibilityElement(children: .combine)
-                }
-            }
-        }
     }
 }

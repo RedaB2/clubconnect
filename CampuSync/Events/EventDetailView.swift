@@ -128,7 +128,7 @@ struct EventDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .background(theme.surface, in: RoundedRectangle(cornerRadius: 17))
-                if event.canceledAt == nil {
+                if event.canceledAt == nil, event.endsAt > .now {
                     Button { sheet = .calendar } label: {
                         Label("Add to Calendar", systemImage: "calendar.badge.plus")
                     }
@@ -177,7 +177,7 @@ struct EventDetailView: View {
                 Button { Task { await rsvp(to: event) } } label: {
                     Group {
                         if reserving { ProgressView().tint(ticketLabelColor) }
-                        else { Label("RSVP", systemImage: "ticket").foregroundStyle(ticketLabelColor) }
+                        else { Label("RSVP", systemImage: "calendar.badge.plus").foregroundStyle(ticketLabelColor) }
                     }
                     .frame(maxWidth: .infinity)
                 }

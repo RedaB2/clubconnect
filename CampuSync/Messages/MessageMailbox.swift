@@ -10,6 +10,15 @@ struct DirectMessage: Codable, Identifiable, Hashable {
     var readAt: Date?
 }
 
+struct CommunityMessage: Codable, Identifiable, Equatable {
+    let id: String
+    let clubID: String
+    let sender: String
+    let senderName: String
+    let body: String
+    let sentAt: Date
+}
+
 struct InboxConversation: Codable, Identifiable {
     let clubID: String
     let member: Member
@@ -37,6 +46,7 @@ struct MessageMailbox {
         var outgoing: [DirectMessage] = []
         var recipientNames: [String: String]?
         var sampleHistory: [DirectMessage] = []
+        var sampleChat: [CommunityMessage]?
     }
 
     init(_ store: ClubStore, clubID: String) {
@@ -231,6 +241,63 @@ struct MessageMailbox {
     }
 }
 
+extension MessageMailbox {
+    func chatHistory(before cursor: String? = nil) async throws -> [CommunityMessage] {
+        try checkScope()
+        if sample {
+            let messages = try sampleChat()
+            let end = cursor.flatMap { id in messages.firstIndex { $0.id == id } } ?? messages.endIndex
+            return Array(messages[..<end].suffix(40))
+        }
+        var fields: [String: String] = [:]
+        fields["cursor_id"] = cursor
+        return try await call("community_chat_history", fields, as: [CommunityMessage].self)
+    }
+
+    func postToChat(_ text: String, id: String) async throws -> CommunityMessage {
+        try checkScope()
+        let body = text.communityTrimmed
+        guard !body.isEmpty, body.unicodeScalars.count <= 4000 else {
+            throw ClubFailure("Enter a message of up to 4,000 characters.")
+        }
+        if sample {
+            let messages = try sampleChat()
+            if let posted = messages.first(where: { $0.id == id }) { return posted }
+            let message = CommunityMessage(id: id, clubID: club, sender: me, senderName: store.me.name, body: body, sentAt: .now)
+            var state = try load()
+            state.sampleChat = messages + [message]
+            try save(state)
+            return message
+        }
+        return try await call("send_community_message", ["content": body, "message_id": id], as: CommunityMessage.self)
+    }
+
+    // Older sample outboxes don't contain this key. Seed only once so times stay put across launches.
+    fileprivate func sampleChat() throws -> [CommunityMessage] {
+        try checkScope()
+        guard sample else { throw CancellationError() }
+        var state = try load()
+        if let saved = state.sampleChat { return saved }
+        var messages: [CommunityMessage] = []
+        let now = Date()
+        func add(_ sender: String, _ minutesAgo: Double, _ body: String) {
+            guard let member = store.sampleMessageMembers(in: club).first(where: { $0.id == sender }) else { return }
+            messages.append(CommunityMessage(id: UUID().uuidString, clubID: club, sender: sender, senderName: member.name,
+                                             body: body, sentAt: now.addingTimeInterval(-60 * minutesAgo)))
+        }
+        if club == CommunityState.pilot.id {
+            add("demo-lina", 38, "Anyone going to Coffee at the Majlis for the first time?")
+            add("demo-omar", 32, "I am! Want to meet outside Student Union and walk over together?")
+            add("demo-lina", 9, "Yes! I’ll bring a deck of cards, too.")
+        } else if club == SampleClubs.film.id {
+            add("demo-omar", 45, "What should we screen outdoors next month?")
+        }
+        state.sampleChat = messages
+        try save(state)
+        return messages
+    }
+}
+
 // The local outbox stays in its original account/club file. Displaying or filtering
 // the combined inbox never changes the active club in ClubStore.
 @MainActor
@@ -240,6 +307,20 @@ struct AccountMessageInbox {
 
     private var clubIDs: [String] {
         store.catalog.filter { $0.joined && (clubFilter == nil || $0.id == clubFilter) }.map(\.id)
+    }
+
+    func chatPreviews() async throws -> [CommunityMessage] {
+        if store.isPreview {
+            return try clubIDs.compactMap { try MessageMailbox(store, clubID: $0).sampleChat().last }
+        }
+        let me = store.me.id
+        var request: [String: String] = [:]
+        request["filter_club"] = clubFilter
+        let data = try await store.rpc("community_chat_previews", body: JSONEncoder().encode(request))
+        try Task.checkCancellation()
+        guard store.phase == .community, !store.isPreview, store.me.id == me else { throw CancellationError() }
+        let joined = Set(clubIDs)
+        return try MessageMailbox.decode([CommunityMessage].self, from: data).filter { joined.contains($0.clubID) }
     }
 
     func page(after cursor: InboxConversation? = nil) async throws -> [InboxConversation] {

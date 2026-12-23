@@ -12,6 +12,7 @@ struct Club: Codable, Hashable, Identifiable {
     var secondaryHex: String?
     var logoData: Data? = nil
     var admissionsOpen: Bool? = nil
+    var rules: String? = nil
 }
 
 enum MemberKind: String, CaseIterable, Codable, Hashable {
@@ -95,12 +96,19 @@ struct ClubEvent: Identifiable, Codable, Hashable {
     var endsAt: Date
     var category: String
     var canceledAt: Date? = nil
+    var postedAt: Date? = nil
 }
 
 struct EventTicket: Identifiable, Codable, Hashable {
     var id: String
     var eventID: String
     var checkedIn: Bool
+
+    func status(for event: ClubEvent, at date: Date = .now) -> String {
+        if event.canceledAt != nil { return "Event canceled" }
+        if event.endsAt <= date { return checkedIn ? "Attended" : "Ended" }
+        return checkedIn ? "Checked in" : "Going"
+    }
 }
 
 struct MemberPass: Decodable {
@@ -134,11 +142,13 @@ struct CommunityState: Codable {
     var role: ClubRole?
     var sampleAnnouncementBoard: AnnouncementBoardData?
     var sampleLeadership: SampleLeadership?
+    var samplePolls: [CommunityPoll]? = nil
 
     static let pilot = Club(id: "menasa", name: "MENASA",
         fullName: "Middle Eastern and North African Association",
         about: "A campus community for Middle Eastern and North African students, alumni, and friends. Pull up a chair for coffee, conversation, and a little taste of home.",
-        accentHex: "#974A30", secondaryHex: "#31675D")
+        accentHex: "#974A30", secondaryHex: "#31675D",
+        rules: "Respect different backgrounds and perspectives. Ask before sharing another member’s details. Keep chat on topic and contact the board with any concerns.")
 
     static func sample(now: Date = .now) -> Self {
         let campusYear = GraduationTerm.campusCalendar.component(.year, from: now)
@@ -148,8 +158,8 @@ struct CommunityState: Codable {
                         graduationTerm: .spring, graduationYear: campusYear + 2, classStanding: .junior)
         let people = [
             me,
-            Member(id: "demo-yasmin", name: "Yasmin Mansour", kind: .alumni, major: "Computer Science", interests: ["Mentorship", "Music"], experience: "Software engineer", bio: "Happy to talk about the first year after graduation.", graduationTerm: .spring, graduationYear: campusYear - 1),
-            Member(id: "demo-omar", name: "Omar Benali", kind: .student, major: "Film Studies", interests: ["Cinema", "Photography"], bio: "Planning our next film night.", graduationTerm: .fall, graduationYear: campusYear + 1, classStanding: .senior),
+            Member(id: "demo-yasmin", name: "Yasmin Mansour", kind: .alumni, major: "Computer Science", interests: ["Mentorship", "Music", "Design"], experience: "Software engineer", bio: "Happy to talk about the first year after graduation.", graduationTerm: .spring, graduationYear: campusYear - 1),
+            Member(id: "demo-omar", name: "Omar Benali", kind: .student, major: "Film Studies", interests: ["Film", "Photography"], bio: "Planning our next film night.", graduationTerm: .fall, graduationYear: campusYear + 1, classStanding: .senior),
             Member(id: "demo-lina", name: "Lina Khoury", kind: .student, major: "Public Health", interests: ["Food", "Community gardens"], graduationTerm: .spring, graduationYear: campusYear + 3, classStanding: .sophomore),
             Member(id: "demo-samir", name: "Samir Osman", kind: .alumni, major: "Mechanical Engineering", interests: ["Robotics", "Cycling"], experience: "Product design engineer", graduationTerm: .fall, graduationYear: campusYear - 4)
         ].map { member in
@@ -163,13 +173,21 @@ struct CommunityState: Codable {
         func event(_ id: String, _ days: Int, _ hour: Int, _ title: String, _ summary: String, _ place: String, _ category: String) -> ClubEvent {
             let day = calendar.date(byAdding: .day, value: days, to: now) ?? now
             let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
-            return ClubEvent(id: id, title: title, summary: summary, location: place, startsAt: start, endsAt: start.addingTimeInterval(5400), category: category)
+            return ClubEvent(id: id, title: title, summary: summary, location: place, startsAt: start, endsAt: start.addingTimeInterval(5400), category: category,
+                             postedAt: now.addingTimeInterval(-Double(abs(days)) * 1800))
         }
         return Self(club: pilot, members: people, events: [
             event("a1000000-0000-4000-8000-000000000001", 2, 16, "Coffee at the Majlis", "Join us around the table for Arabic coffee, mint tea, and a few rounds of backgammon. Bring a friend or come on your own.", "Student Union · Courtyard", "Social"),
             event("a1000000-0000-4000-8000-000000000002", 6, 18, "After graduation", "Meet MENASA alumni for a small-group conversation about finding your first role and building a community beyond campus.", "Alumni Hall · Room 204", "Alumni"),
-            event("a1000000-0000-4000-8000-000000000003", 10, 19, "Cinema after dark", "An evening of short films from across the region, followed by a student-led discussion.", "Campus Cinema", "Culture")
-        ], tickets: [], myID: me.id, isAdmin: true)
+            event("a1000000-0000-4000-8000-000000000003", 10, 19, "Cinema after dark", "An evening of short films from across the region, followed by a student-led discussion.", "Campus Cinema", "Culture"),
+            event("a1000000-0000-4000-8000-000000000004", -7, 18, "Culture night", "An evening of music, food and stories from home.", "Student Union", "Culture")
+        ], tickets: [EventTicket(id: "sample-attendance", eventID: "a1000000-0000-4000-8000-000000000004", checkedIn: true)],
+           myID: me.id, isAdmin: true,
+           sampleAnnouncementBoard: AnnouncementBoardData(posts: [
+               ClubAnnouncement(id: UUID(), title: "Meet your alumni mentor",
+                                body: "We’re pairing students with alumni for a monthly coffee chat. Message the board with a field you’re curious about by Friday.",
+                                postedAt: now.timeIntervalSince1970 - 7200)
+           ]))
     }
 }
 

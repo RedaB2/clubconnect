@@ -49,7 +49,7 @@ struct CampuSyncApp: App {
 
 private let introductionCompletedKey = "campusync.introduction-completed"
 
-private enum Destination: Hashable { case events, people, club, messages, profile }
+private enum Destination: Hashable { case home, people, club, messages, profile }
 
 private struct Invitation: Equatable {
     var event: String?
@@ -86,17 +86,16 @@ private enum LaunchPhase { case visible, fading, finished }
 private struct AppRoot: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
-    @State private var tab = Destination.events
+    @State private var tab = Destination.home
     @State private var launchPhase = LaunchPhase.visible
     @AppStorage(introductionCompletedKey) private var didFinishIntroduction = false
     // Email verification may relaunch the app. Persist only the validated club/event route.
     @AppStorage("campusync.incoming-link") private var pendingLink = ""
     @AppStorage("campusync.invitation-applicant") private var invitationApplicant = ""
     private var route: Invitation? { URL(string: pendingLink).flatMap(Invitation.init) }
-    @State private var awaitingFirstMembership = false
     @State private var linkedEvent: EventLink?
     @State private var linkedClubID: String?
-    @State private var eventsListID = UUID()
+    @State private var homePath: [HomeRoute] = []
     @State private var switchCommunity = false
     @State private var joinInvitation: ClubListing?
     @State private var alumniRequestTarget: ClubListing?
@@ -152,27 +151,21 @@ private struct AppRoot: View {
             await store.start()
             followLink()
         }
+        .onChange(of: store.club.id) { _, _ in homePath = [] }
         .onChange(of: store.phase) { _, phase in
             if phase == .enrollment || phase == .alumniClubs || phase == .community || phase == .reconnect {
                 didFinishIntroduction = true
             }
-            if phase == .enrollment || phase == .alumniClubs { awaitingFirstMembership = true }
             if phase == .welcome {
-                awaitingFirstMembership = false
                 if !invitationApplicant.isEmpty { clearInvitation() }
             }
             if phase != .community {
-                tab = .events
+                tab = .home
+                homePath = []
                 linkedEvent = nil
                 linkedClubID = nil
                 joinInvitation = nil
                 if phase == .welcome || phase == .enrollment { alumniRequestTarget = nil }
-            } else if awaitingFirstMembership {
-                awaitingFirstMembership = false
-                if route == nil {
-                    linkedClubID = store.club.id
-                    tab = .club
-                }
             }
             followLink()
         }
@@ -272,7 +265,7 @@ private struct AppRoot: View {
     @ViewBuilder private var tabs: some View {
         if #available(iOS 18, *) {
             TabView(selection: $tab) {
-                Tab("Events", systemImage: "calendar", value: .events) { clubEvents }
+                Tab("Home", systemImage: "house", value: .home) { home }
                 Tab("People", systemImage: "person.2", value: .people) { clubPeople }
                 Tab("Clubs", systemImage: "building.columns", value: .club) { campusClubs }
                 Tab("Messages", systemImage: "bubble.left.and.bubble.right", value: .messages) { MessagesView() }
@@ -280,7 +273,7 @@ private struct AppRoot: View {
             }.tabViewStyle(.sidebarAdaptable)
         } else {
             TabView(selection: $tab) {
-                clubEvents.tabItem { Label("Events", systemImage: "calendar") }.tag(Destination.events)
+                home.tabItem { Label("Home", systemImage: "house") }.tag(Destination.home)
                 clubPeople.tabItem { Label("People", systemImage: "person.2") }.tag(Destination.people)
                 campusClubs.tabItem { Label("Clubs", systemImage: "building.columns") }.tag(Destination.club)
                 MessagesView().tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }.tag(Destination.messages)
@@ -289,12 +282,16 @@ private struct AppRoot: View {
         }
     }
 
-    private var clubEvents: some View { EventsView().brandScope(store.club).id(store.club.id).id(eventsListID) }
+    private var home: some View {
+        CommunityHome(path: $homePath)
+            .brandScope(store.club)
+            .id(store.club.id)
+    }
     private var clubPeople: some View { PeopleView().brandScope(store.club).id(store.club.id) }
     private var campusClubs: some View {
         ClubView(invitedClub: $linkedClubID) {
-            eventsListID = UUID()
-            tab = .events
+            homePath = [.calendar(UUID())]
+            tab = .home
         }
     }
 
@@ -410,7 +407,8 @@ private struct AppRoot: View {
         }
         clearInvitation()
         if let id = route.event {
-            tab = .events
+            homePath = []
+            tab = .home
             linkedEvent = EventLink(id: id)
         } else {
             linkedClubID = route.clubID

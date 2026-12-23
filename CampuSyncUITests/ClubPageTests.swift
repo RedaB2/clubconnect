@@ -29,7 +29,7 @@ final class ClubPageTests: XCTestCase {
         XCTAssertTrue(app.buttons["RSVP"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Add to Calendar"].exists)
 
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
         app.buttons["Switch club, MENASA"].tap()
         app.buttons["Campus Cinema"].tap()
         app.tabBars.buttons["Clubs"].tap()
@@ -41,7 +41,8 @@ final class ClubPageTests: XCTestCase {
 
     func testBusyClubPreviewsThreeEventsAndOpensFullCalendar() {
         let app = openSample()
-        app.tabBars.buttons["Events"].tap()
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["my-events"].tap()
         app.buttons["Past"].tap()
         app.tabBars.buttons["Clubs"].tap()
         app.buttons["select-club-menasa"].tap()
@@ -62,7 +63,7 @@ final class ClubPageTests: XCTestCase {
         let previewRows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "club-event-"))
         XCTAssertEqual(previewRows.count, 3)
         all.tap()
-        XCTAssertTrue(app.navigationBars["Events"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["My events"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Upcoming"].isSelected)
         XCTAssertTrue(app.buttons["event-a1000000-0000-4000-8000-000000000003"].exists)
     }
