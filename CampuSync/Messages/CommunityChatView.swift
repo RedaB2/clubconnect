@@ -122,6 +122,8 @@ struct CommunityChatView: View {
 
     private func removed(_ id: String, mine: Bool) {
         if let index = messages.firstIndex(where: { $0.id == id }) { messages[index].remove(byBoard: !mine) }
+        // The keyboard returns after the menu closes and would cover the newest message.
+        if rows.last?.id == id { scrollTarget = .init(id: id) }
         Task { await refresh() }
     }
 

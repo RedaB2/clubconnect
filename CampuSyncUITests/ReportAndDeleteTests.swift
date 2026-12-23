@@ -21,6 +21,9 @@ final class ReportAndDeleteTests: XCTestCase {
         XCTAssertTrue(trace.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(mine.exists)
         XCTAssertFalse(app.buttons["New messages"].exists, "Removing the newest message isn't a new message")
+        let composer = app.descendants(matching: .any)["community-chat-composer"].firstMatch
+        let visible = expectation(for: NSPredicate { _, _ in trace.frame.maxY <= composer.frame.minY }, evaluatedWith: nil)
+        wait(for: [visible], timeout: 5)
         assertNoMenu(on: trace, in: app)
 
         let other = message("Omar Benali,", in: app)
