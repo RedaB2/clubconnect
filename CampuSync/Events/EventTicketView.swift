@@ -39,7 +39,12 @@ struct MemberPassContent: View {
                         .textSelection(.enabled).accessibilityIdentifier("member-pass-code")
                     Text("Show this code at any of your club events. The organizer can look up your RSVP and check you in.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    if store.isPreview || !PKAddPassesViewController.canAddPasses() {
+                    if error != nil {
+                        // Issuing a Wallet pass needs the server too, so the note takes that button's place.
+                        Text("Your pass works without a connection.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("saved-pass-note")
+                    } else if store.isPreview || !PKAddPassesViewController.canAddPasses() {
                         Text(store.isPreview ? "This sample pass works in the demo. Sign in to add your personal member pass to Apple Wallet."
                              : "Open this pass on a compatible iPhone to add it to Apple Wallet.")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -62,6 +67,10 @@ struct MemberPassContent: View {
         .frame(maxWidth: .infinity).background(theme.canvas)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .onChange(of: store.phase) { _, phase in
+            // The club finished loading behind the pass, so Wallet can work again.
+            if error != nil, phase == .community || phase == .alumniClubs { Task { await load() } }
+        }
         .sheet(item: $walletSheet) { sheet in WalletPassPresenter(controller: sheet.controller) }
         .alert("Couldn’t open Wallet", isPresented: Binding(get: { walletError != nil }, set: { if !$0 { walletError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -69,10 +78,17 @@ struct MemberPassContent: View {
     }
 
     private func load() async {
-        error = nil
         if !store.isPreview { pass = store.loadedPass }
-        do { pass = try await store.memberPass() }
-        catch { self.error = error.localizedDescription }
+        if pass == nil { error = nil }
+        do {
+            pass = try await store.memberPass()
+            error = nil
+        }
+        catch {
+            // The server's refusal also discards the saved copy.
+            if !store.isPreview { pass = store.loadedPass }
+            self.error = error.localizedDescription
+        }
     }
 
     @MainActor private func openWallet() async {

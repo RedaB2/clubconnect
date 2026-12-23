@@ -16,6 +16,7 @@ final class PilotAuth {
     }
 
     var hasSession: Bool { session != nil }
+    var accountEmail: String? { session?.email }
 
     var isAlumniAccount: Bool {
         session.map { !$0.email.hasSuffix("@usc.edu") } ?? false
@@ -99,6 +100,7 @@ final class PilotAuth {
                 return try persist(reply, for: attempt, expectedEmail: session.email).accessToken
             } catch let failure as AuthResponseError where failure.sessionHasEnded {
                 if generation == attempt {
+                    try? Keychain.remove(suffix: Self.passSuffix)
                     try Keychain.remove()
                     self.session = nil
                 }
@@ -113,6 +115,7 @@ final class PilotAuth {
         // Rotating refresh tokens are single-use. Finish any pending rotation before revocation.
         let token = try? await accessToken()
         _ = beginSessionChange()
+        try Keychain.remove(suffix: Self.passSuffix)
         try Keychain.remove()
         try? Keychain.remove(suffix: ".pkce")
         session = nil
@@ -144,8 +147,28 @@ final class PilotAuth {
                               expiresAt: Date().addingTimeInterval(response.expires_in), email: email)
         try Keychain.save(JSONEncoder().encode(updated))
         session = updated
+        // Another account's pass is already unreadable here. Don't leave it on the device either.
+        if savedPass() == nil { removePass() }
         return updated
     }
+
+    // The pass is a reusable credential. It shares the session's protection (this device only, while
+    // unlocked) and lifetime, and is only readable by the account that saved it.
+    private static let passSuffix = ".member-pass"
+    private struct SavedPass: Codable { let email: String; let pass: MemberPass }
+
+    func savedPass() -> MemberPass? {
+        guard let session, let bytes = try? Keychain.read(suffix: Self.passSuffix),
+              let saved = try? JSONDecoder().decode(SavedPass.self, from: bytes), saved.email == session.email else { return nil }
+        return saved.pass
+    }
+
+    func save(_ pass: MemberPass) {
+        guard let session, let bytes = try? JSONEncoder().encode(SavedPass(email: session.email, pass: pass)) else { return }
+        try? Keychain.save(bytes, suffix: Self.passSuffix)
+    }
+
+    func removePass() { try? Keychain.remove(suffix: Self.passSuffix) }
 
     private func request(path: String, query: [String: String], body: [String: String]? = nil,
                          bearer: String? = nil) async throws -> Data {

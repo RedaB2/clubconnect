@@ -114,7 +114,7 @@ struct EventTicket: Identifiable, Codable, Hashable {
     }
 }
 
-struct MemberPass: Decodable {
+struct MemberPass: Codable {
     let code: String
     let name: String
 

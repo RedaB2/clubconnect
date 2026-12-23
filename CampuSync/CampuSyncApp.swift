@@ -101,10 +101,12 @@ private struct AppRoot: View {
     @State private var alumniRequestTarget: ClubListing?
     @State private var switchingToInvitation: String?
     @State private var presentedApplicationLink: String?
+    @State private var showingSavedPass = false
+    @State private var loadingIsSlow = false
 
     @ViewBuilder private var content: some View {
         switch store.phase {
-        case .loading: ProgressView("Opening CampuSync…")
+        case .loading: opening
         case .welcome:
             if !didFinishIntroduction && route == nil {
                 FirstRunIntroduction { didFinishIntroduction = true }
@@ -118,14 +120,44 @@ private struct AppRoot: View {
         case .alumniClubs: AlumniMembershipView(showingInvitation: alumniRequestTarget != nil)
         case .community: tabs.brandScope(store.club).id(store.isPreview)
         case .reconnect:
-            ContentUnavailableView {
-                Label("Couldn’t load your club", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text("Check your connection and try again.")
-            } actions: {
-                Button("Try again") { Task { await store.loadMembership() } }
-                Button("Sign out") { Task { try? await store.leaveSession() } }
+            ViewThatFits(in: .vertical) {
+                reconnect
+                // The largest text sizes need more than one screen.
+                ScrollView { reconnect.padding(.vertical) }
             }
+        }
+    }
+
+    private var opening: some View {
+        // Matching room above keeps the progress view centered, whether or not the button is there.
+        let room = Text("Show member pass").multilineTextAlignment(.center).frame(minHeight: 44).hidden()
+        return VStack(spacing: 16) {
+            room
+            ProgressView("Opening CampuSync…")
+            room.overlay {
+                if loadingIsSlow, store.offersPassWhileLoading {
+                    Button { showingSavedPass = true } label: {
+                        Text("Show member pass").multilineTextAlignment(.center)
+                            .frame(maxHeight: .infinity).contentShape(Rectangle())
+                    }
+                    .transition(.opacity)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var reconnect: some View {
+        ContentUnavailableView {
+            Label("Couldn’t load your club", systemImage: "wifi.exclamationmark")
+        } description: {
+            Text("Check your connection and try again.")
+        } actions: {
+            Button("Try again") { Task { await store.loadMembership() } }
+            if store.loadedPass != nil { Button("Show member pass") { showingSavedPass = true } }
+            Button("Sign out") { Task { try? await store.leaveSession() } }
         }
     }
 
@@ -151,12 +183,21 @@ private struct AppRoot: View {
             await store.start()
             followLink()
         }
+        .task(id: store.phase) {
+            loadingIsSlow = false
+            guard store.phase == .loading else { return }
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            withAnimation(.easeOut(duration: 0.3)) { loadingIsSlow = true }
+        }
+        // An organizer may be scanning the pass. It stays open when loading ends, and links and alerts wait for it.
+        .sheet(isPresented: $showingSavedPass, onDismiss: followLink) { MemberPassView() }
         .onChange(of: store.club.id) { _, _ in homePath = [] }
         .onChange(of: store.phase) { _, phase in
             if phase == .enrollment || phase == .alumniClubs || phase == .community || phase == .reconnect {
                 didFinishIntroduction = true
             }
             if phase == .welcome {
+                showingSavedPass = false
                 if !invitationApplicant.isEmpty { clearInvitation() }
             }
             if phase != .community {
@@ -250,7 +291,7 @@ private struct AppRoot: View {
             }
             Button("Cancel", role: .cancel) { clearInvitation() }
         } message: { _ in Text("Joining makes your profile visible to the other members.") }
-        .alert("CampuSync", isPresented: Binding(get: { store.notice != nil }, set: { if !$0 { store.notice = nil } })) {
+        .alert("CampuSync", isPresented: Binding(get: { store.notice != nil && !showingSavedPass }, set: { if !$0 { store.notice = nil } })) {
             Button("OK") { store.notice = nil }
         } message: { Text(store.notice ?? "") }
         .alert("Account deleted", isPresented: Binding(get: { store.showAccountDeleted }, set: { store.showAccountDeleted = $0 })) {
@@ -259,7 +300,7 @@ private struct AppRoot: View {
             Text("Your CampuSync profile and registrations have been deleted.")
         }
         .clubLeadershipPrompts()
-        .announcementPushHandling()
+        .announcementPushHandling(paused: showingSavedPass)
     }
 
     @ViewBuilder private var tabs: some View {
@@ -347,7 +388,7 @@ private struct AppRoot: View {
     }
 
     private func followLink() {
-        guard let route else { return }
+        guard !showingSavedPass, let route else { return }
         if store.phase == .alumniClubs || store.phase == .community,
            !invitationApplicant.isEmpty, invitationApplicant != store.alumniProfile?.id {
             clearInvitation()
