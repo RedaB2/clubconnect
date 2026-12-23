@@ -189,23 +189,27 @@ final class MessageReadingTests: XCTestCase {
         let body = String(repeating: "abcd ", count: 799) + "abcde"
         XCTAssertEqual(body.count, 4000)
         paste(body + String(repeating: "\n", count: 5), into: composer)
-        XCTAssertTrue(send.isEnabled, "4,000 characters once the blank lines are removed")
+        // 4,000 characters once the blank lines are removed.
+        waitUntil { send.isEnabled }
         send.tap()
         waitUntil { service.stored(body).count == 1 }
 
         paste(body + "f", into: composer)
+        XCTAssertTrue(app.staticTexts["Messages can contain up to 4,000 characters."].waitForExistence(timeout: 5))
         XCTAssertFalse(send.isEnabled)
-        XCTAssertTrue(app.staticTexts["Messages can contain up to 4,000 characters."].exists)
     }
 
     private func paste(_ text: String, into field: XCUIElement) {
         UIPasteboard.general.string = text
+        func pasted() -> Bool { (field.value as? String)?.contains("abcd") == true }
         field.tap()
-        field.press(forDuration: 1.2)
-        let paste = app.menuItems["Paste"].firstMatch
-        XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
-        paste.tap()
-        waitUntil { (field.value as? String)?.contains("abcd") == true }
+        // The system menu doesn't open every time.
+        for _ in 0..<3 where !pasted() {
+            field.press(forDuration: 1.2)
+            let paste = app.menuItems["Paste"].firstMatch
+            if paste.waitForExistence(timeout: 3) { paste.tap() }
+        }
+        waitUntil { pasted() }
     }
 
     private func openConversation() {
