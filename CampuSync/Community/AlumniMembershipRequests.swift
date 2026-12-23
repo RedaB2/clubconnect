@@ -98,6 +98,7 @@ struct AlumniApplicationSheet: View {
 
 struct AlumniReviewQueue: View {
     @Environment(ClubStore.self) private var store
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.brandTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     let club: Club
@@ -159,10 +160,9 @@ struct AlumniReviewQueue: View {
                 .font(.caption).foregroundStyle(.secondary)
             if !request.note.isEmpty { Text(request.note).font(.body).textSelection(.enabled) }
             if request.status == .pending {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 24) { actions(request) }
-                    VStack(alignment: .leading) { actions(request) }
-                }
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading))
+                    : AnyLayout(HStackLayout(spacing: 24))
+                layout { actions(request) }
                 .buttonStyle(.borderless)
                 .disabled(busy)
             } else {
@@ -174,10 +174,10 @@ struct AlumniReviewQueue: View {
 
     @ViewBuilder private func actions(_ request: AlumniApplication) -> some View {
         Button { decision = Decision(request: request, approve: true) } label: {
-            Label("Approve", systemImage: "checkmark").frame(minHeight: 44)
+            AdaptiveLabel(title: "Approve", systemImage: "checkmark").frame(minHeight: 44)
         }
         Button(role: .destructive) { decision = Decision(request: request, approve: false) } label: {
-            Label("Decline", systemImage: "xmark").frame(minHeight: 44)
+            AdaptiveLabel(title: "Decline", systemImage: "xmark").frame(minHeight: 44)
         }
     }
 

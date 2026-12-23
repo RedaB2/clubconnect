@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ClubLeadershipView: View {
     @Environment(ClubStore.self) private var store
+    @Environment(\.brandTheme) private var theme
     @Environment(\.dismiss) private var dismiss
     let club: Club
     @State private var leadership: ClubGovernance?
@@ -25,27 +26,29 @@ struct ClubLeadershipView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { Text(club.name).font(BrandTypography.title2) }
-                if let leadership, store.club.id == club.id {
-                    roles(leadership)
-                    board(leadership)
-                    transfer(leadership)
-                    if leadership.canClose {
+                Group {
+                    Section { Text(club.name).font(BrandTypography.title2) }
+                    if let leadership, store.club.id == club.id {
+                        roles(leadership)
+                        board(leadership)
+                        transfer(leadership)
+                        if leadership.canClose {
+                            Section {
+                                Button("Close club permanently", role: .destructive) { decision = .close }
+                            } footer: {
+                                Text("As the only member, you can close the club and remove its events, tickets, and membership requests.")
+                            }
+                        }
+                    } else if failure == nil {
+                        ProgressView("Loading leadership…")
+                    }
+                    if let failure {
                         Section {
-                            Button("Close club permanently", role: .destructive) { decision = .close }
-                        } footer: {
-                            Text("As the only member, you can close the club and remove its events, tickets, and membership requests.")
+                            Text(failure)
+                            Button("Try again") { Task { await reload() } }
                         }
                     }
-                } else if failure == nil {
-                    ProgressView("Loading leadership…")
-                }
-                if let failure {
-                    Section {
-                        Text(failure)
-                        Button("Try again") { Task { await reload() } }
-                    }
-                }
+                }.listRowBackground(theme.surface)
             }
             .disabled(busy)
             .brandListBackground()

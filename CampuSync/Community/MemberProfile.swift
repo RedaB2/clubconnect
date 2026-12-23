@@ -2,6 +2,8 @@ import SwiftUI
 
 struct MyProfileView: View {
     @Environment(ClubStore.self) private var store
+    @Environment(\.brandTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
     @State private var editing = false
     @State private var showingMemberPass = false
     @State private var redeeming = false
@@ -52,6 +54,7 @@ struct MyProfileView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { editing = true }
+                        .tint(scheme == .dark ? theme.ink : theme.accent)
                         .accessibilityLabel("Edit profile")
                 }
             }
@@ -323,6 +326,7 @@ struct ProfileEditor: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Member
+    @State private var original: Member
     private let initialTopics: [ProfileInterest]
     @State private var interests: [ProfileInterest]
     @State private var loadingImage = false
@@ -331,9 +335,13 @@ struct ProfileEditor: View {
 
     init(member: Member) {
         _draft = State(initialValue: member)
+        _original = State(initialValue: member)
         initialTopics = member.topics
         _interests = State(initialValue: initialTopics)
     }
+
+    private var edited: Bool { draft != original || interests != initialTopics }
+    private var nameTooLong: Bool { draft.name.communityTrimmed.unicodeScalars.count > 100 }
 
     var body: some View {
         NavigationStack {
@@ -345,11 +353,13 @@ struct ProfileEditor: View {
                     }
                     .padding(.vertical, 5)
                 }.listRowBackground(theme.surface)
-                Section("Profile") {
+                Section {
                     TextField("Name", text: $draft.name).textContentType(.name)
                     TextField("Major", text: $draft.major)
                     TextField("About you", text: $draft.bio, axis: .vertical)
                         .lineLimit(2...6)
+                } header: { Text("Profile") } footer: {
+                    if nameTooLong { Text("Use up to 100 characters for your name.").foregroundStyle(.red) }
                 }.listRowBackground(theme.surface)
                 Section {
                     NavigationLink {
@@ -382,15 +392,15 @@ struct ProfileEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .disabled(saving)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: edited).disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
-                        .disabled(saving || loadingImage || draft.name.communityTrimmed.isEmpty ||
+                        .disabled(saving || loadingImage || draft.name.communityTrimmed.isEmpty || nameTooLong ||
                                   (interests != initialTopics && interests.count > ProfileInterest.limit) ||
                                   !draft.hasCompleteAcademicProfile() || (store.isAlumniAccount && draft.effectiveKind() != .alumni) || !GraduationTerm.validYears.contains(draft.graduationYear ?? 0))
                 }
             }
-            .interactiveDismissDisabled(saving)
+            .keepsUnsavedChanges(edited, saving: saving)
             .alert("Couldn’t save profile", isPresented: Binding(
                 get: { problem != nil }, set: { if !$0 { problem = nil } }
             )) { Button("OK") {} } message: { Text(problem ?? "") }

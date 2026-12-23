@@ -5,13 +5,12 @@ struct MessageComposer: View {
     @Binding var draft: String
     let recipientLabel: String
     var isCommunity = false
-    var sending = false
     let problem: String?
     let retry: () -> Void
     let send: () -> Void
 
     private var canSend: Bool {
-        !sending && !draft.communityTrimmed.isEmpty && draft.unicodeScalars.count <= 4000
+        !draft.communityTrimmed.isEmpty && draft.unicodeScalars.count <= 4000
     }
 
     var body: some View {
@@ -20,29 +19,25 @@ struct MessageComposer: View {
                 HStack {
                     Text(problem).font(.footnote)
                     Spacer()
-                    Button("Retry", action: retry).disabled(sending)
+                    Button("Retry", action: retry)
                 }
             }
             HStack(alignment: .bottom, spacing: 3) {
                 TextField("Message", text: $draft,
                           prompt: Text(isCommunity ? "Message everyone" : "Message").foregroundStyle(theme.ink.opacity(0.63)),
                           axis: .vertical)
-                    .lineLimit(1...5).textFieldStyle(.plain).disabled(sending)
+                    .lineLimit(1...5).textFieldStyle(.plain)
                     .foregroundStyle(theme.ink)
                     .padding(.leading, 16).padding(.vertical, 12)
                     .accessibilityLabel(recipientLabel)
                     .accessibilityIdentifier(isCommunity ? "community-chat-composer" : recipientLabel)
                 Button(action: send) {
-                    if sending {
-                        ProgressView().frame(width: 44, height: 44)
-                    } else {
-                        Image(systemName: "arrow.up")
-                            .font(.body.weight(.bold))
-                            .foregroundStyle(canSend ? BrandTheme.label(on: theme.accent) : theme.ink.opacity(0.5))
-                            .frame(width: 34, height: 34)
-                            .background(canSend ? theme.accent : theme.wash, in: Circle())
-                            .frame(width: 44, height: 44)
-                    }
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(canSend ? BrandTheme.label(on: theme.accent) : theme.ink.opacity(0.5))
+                        .frame(width: 34, height: 34)
+                        .background(canSend ? theme.accent : theme.wash, in: Circle())
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isCommunity ? "Send to community" : "Send message")

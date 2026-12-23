@@ -54,6 +54,10 @@ private struct MessageInboxContent: View {
     @State private var query = ""
     @State private var selected: MessageDestination?
     @State private var compactColumn = NavigationSplitViewColumn.sidebar
+    // Portrait iPads otherwise open on an empty conversation with the inbox hidden.
+    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var splitWidth: CGFloat = 0
+    @State private var detailWidth: CGFloat = 0
 
     private var account: AccountMessageInbox { AccountMessageInbox(store: store, clubFilter: filter) }
     private var filterName: String { clubs.first { $0.id == filter }?.name ?? "All clubs" }
@@ -76,7 +80,7 @@ private struct MessageInboxContent: View {
     }
 
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $compactColumn) {
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
             List(selection: $selected) {
                 let chats = visibleChats
                 if !chats.isEmpty || previewProblem != nil { chatSection(chats) }
@@ -150,23 +154,36 @@ private struct MessageInboxContent: View {
                 }
             }
         } detail: {
-            if let selected {
-                if let member = selected.member {
-                    MessageThreadView(member: member, club: selected.club) { await reload() }
+            Group {
+                if let selected {
+                    if let member = selected.member {
+                        MessageThreadView(member: member, club: selected.club) { await reload() }
+                            .id(selected)
+                    } else {
+                        CommunityChatView(club: selected.club) { latest in
+                            previewRequest = UUID()
+                            previews[selected.club.id] = latest
+                        }
+                        .brandScope(selected.club)
                         .id(selected)
-                } else {
-                    CommunityChatView(club: selected.club) { latest in
-                        previewRequest = UUID()
-                        previews[selected.club.id] = latest
                     }
-                    .brandScope(selected.club)
-                    .id(selected)
+                } else {
+                    ContentUnavailableView("Your conversations", systemImage: "bubble.left.and.bubble.right",
+                        description: Text("Select a conversation or write to a club member."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.canvas)
                 }
-            } else {
-                ContentUnavailableView("Your conversations", systemImage: "bubble.left.and.bubble.right",
-                    description: Text("Select a conversation or write to a club member."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.canvas)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { splitWidth = $0 }
+        .onChange(of: columns) { _, visible in
+            // The system can collapse the inbox while the tab loads, leaving nothing to choose from.
+            if visible != .all, selected == nil { columns = .all }
+        }
+        .onChange(of: selected) { _, next in
+            // Narrow iPad windows lay the inbox over the conversation. Move it aside once one is chosen.
+            if next != nil, detailWidth > splitWidth - 200 { columns = .detailOnly }
         }
         .task(id: scene == .active) {
             guard scene == .active else { return }
@@ -221,7 +238,6 @@ private struct MessageInboxContent: View {
         } catch is CancellationError { return }
         catch {
             guard !Task.isCancelled, request == previewRequest else { return }
-            previews = [:]
             previewProblem = error.localizedDescription
         }
     }
@@ -291,6 +307,18 @@ private struct MessageInboxContent: View {
     }
 }
 
+/// Gives names the full row width at accessibility text sizes.
+private struct InboxRowLayout<Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 13))
+        layout { content() }
+    }
+}
+
 private struct CommunityChatRow: View {
     @Environment(ClubStore.self) private var store
     let club: Club
@@ -303,7 +331,7 @@ private struct CommunityChatRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 13) {
+        InboxRowLayout {
             ClubBadge(club: club, side: 48)
             InboxSummary(name: club.name, date: latest?.sentAt, subtitle: subtitle)
         }
@@ -318,7 +346,7 @@ private struct ConversationRow: View {
     let clubName: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 13) {
+        InboxRowLayout {
             MemberPortrait(name: member.name, imageData: member.photoData, diameter: 48)
             InboxSummary(name: member.name, date: thread.latest.sentAt, subtitle: (mine ? "You: " : "") + thread.latest.body,
                          clubName: clubName, unread: thread.unread)

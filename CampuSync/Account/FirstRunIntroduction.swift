@@ -249,6 +249,7 @@ private struct IntroductionPass: View {
                     Label("Event check-in", systemImage: "qrcode.viewfinder")
                         .font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
                     Text("Show your code at the door").font(.headline).foregroundStyle(theme.ink)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 13)

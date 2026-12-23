@@ -11,14 +11,20 @@ struct CommunityChatView: View {
     @State private var hasEarlier = false
     @State private var loading = true
     @State private var loadingEarlier = false
+    @State private var queue: [CommunityMessage] = []
     @State private var draft = ""
-    @State private var sending = false
-    @State private var failedPost: (id: String, problem: String)?
-    @State private var readProblem: String?
-    @State private var readID = UUID()
-    @State private var scrollTarget: String?
+    @State private var updating = false
+    @State private var needsRefresh = false
+    @State private var problem: String?
+    @State private var scrollTarget: ConversationScrollTarget?
+    @State private var atBottom = true
+    @State private var hasNewMessages = false
 
     private var mailbox: MessageMailbox { MessageMailbox(store, clubID: club.id) }
+    private var rows: [CommunityMessage] {
+        let confirmed = Set(messages.map(\.id))
+        return messages + queue.filter { !confirmed.contains($0.id) }
+    }
 
     var body: some View {
         ScrollViewReader { reader in
@@ -28,89 +34,111 @@ struct CommunityChatView: View {
                         Button("Load earlier messages") { Task { await loadEarlier() } }
                             .disabled(loadingEarlier).padding(8)
                     }
-                    if messages.isEmpty {
+                    let transcript = rows
+                    if transcript.isEmpty {
                         if loading {
                             ProgressView("Loading chat…")
-                        } else if readProblem == nil {
+                        } else if problem == nil {
                             ContentUnavailableView("Start the conversation", systemImage: "bubble.left.and.bubble.right",
                                                    description: Text("Share a message with everyone in \(club.name)."))
                         }
                     }
-                    let transcript = messages
                     ForEach(Array(transcript.enumerated()), id: \.element.id) { index, message in
-                        if index == 0 || !Calendar.current.isDate(message.sentAt, inSameDayAs: transcript[index - 1].sentAt) {
-                            MessageDayDivider(date: message.sentAt)
-                        }
-                        let mine = message.sender == store.me.id
-                        MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, senderName: message.senderName)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("\(mine ? "You" : message.senderName), \(message.body), \(message.sentAt.formatted())")
-                            .id(message.id)
+                        // One row per message. As separate rows, scrolling to a day's first message stops at its date.
+                        VStack(spacing: 12) {
+                            if index == 0 || !Calendar.current.isDate(message.sentAt, inSameDayAs: transcript[index - 1].sentAt) {
+                                MessageDayDivider(date: message.sentAt)
+                            }
+                            bubble(message)
+                        }.id(message.id)
                     }
+                    Color.clear.frame(height: 1).accessibilityHidden(true)
+                        .onAppear { atBottom = true; hasNewMessages = false }
+                        .onDisappear { atBottom = false }
                 }
                 .padding(18).frame(maxWidth: 710).frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.canvas)
-            .onChange(of: scrollTarget) { _, id in
-                if let id { reader.scrollTo(id, anchor: .bottom) }
+            .startsAtNewestMessage()
+            .scrolls(reader, to: $scrollTarget)
+            .overlay(alignment: .bottom) {
+                if hasNewMessages {
+                    Button("New messages", systemImage: "arrow.down") {
+                        hasNewMessages = false
+                        scrollTarget = rows.last.map { .init(id: $0.id) }
+                    }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.bottom, 8)
+                }
             }
             .refreshable { await refresh() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposer(draft: $draft, recipientLabel: "Message everyone in \(club.name)", isCommunity: true,
-                            sending: sending, problem: failedPost?.problem ?? readProblem, retry: {
-                Task { if failedPost != nil { await send() } else { await refresh() } }
-            }, send: { Task { await send() } })
-            .onChange(of: draft) { failedPost = nil }
+                            problem: problem, retry: { Task { await refresh() } }, send: send)
         }
         .navigationTitle(club.name)
         .modifier(ThreadClubSubtitle(memberName: club.name, clubName: "Community chat"))
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if draft.isEmpty { draft = mailbox.draft(for: MessageMailbox.communityDraft) } }
+        .onDisappear { mailbox.saveDraft(draft, for: MessageMailbox.communityDraft) }
+        .onChange(of: scene) { _, phase in if phase != .active { mailbox.saveDraft(draft, for: MessageMailbox.communityDraft) } }
         .toolbar(width == .compact ? .hidden : .automatic, for: .tabBar)
         .task(id: scene == .active) {
             guard scene == .active else { return }
             await MessageLiveUpdates(store: store, club: club.id, communityChat: true).listen {
                 await refresh()
-                return readProblem == nil
+                return problem == nil && queue.isEmpty
             }
         }
     }
 
-    private func send() async {
-        guard !sending, !draft.communityTrimmed.isEmpty else { return }
-        let id = failedPost?.id ?? UUID().uuidString.lowercased()
-        sending = true
+    private func bubble(_ message: CommunityMessage) -> some View {
+        let mine = message.sender == store.me.id
+        let waiting = queue.contains { $0.id == message.id }
+        let status = waiting ? "Queued" : ""
+        return MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, senderName: message.senderName, status: status)
+            .contextMenu {
+                if waiting && !updating && problem != nil {
+                    Button("Remove from outbox", role: .destructive) {
+                        do {
+                            try mailbox.removeFromChatOutbox(message.id)
+                            queue = try mailbox.pendingChat()
+                        } catch { problem = error.localizedDescription }
+                    }
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(mine ? "You" : message.senderName), \(message.body), \(message.sentAt.formatted())\(waiting ? ", Queued" : "")")
+    }
+
+    // The outbox keeps the message and its ID until the server confirms it, so a retry can't post twice.
+    private func send() {
+        guard !draft.communityTrimmed.isEmpty else { return }
         do {
-            let posted = try await mailbox.postToChat(draft, id: id)
-            sending = false
-            failedPost = nil
+            try mailbox.enqueueChat(draft)
             draft = ""
-            if !messages.contains(where: { $0.id == posted.id }) {
-                messages.append(posted)
-                scrollTarget = posted.id
-                onLatest(posted)
-            }
-            // Reconcile concurrent sends and supersede an older in-flight history response.
-            await refresh()
-        } catch is CancellationError { sending = false }
-        catch {
-            sending = false
-            if messages.contains(where: { $0.id == id }) {
-                draft = ""
-            } else {
-                failedPost = (id, error.localizedDescription)
-            }
-        }
+            queue = try mailbox.pendingChat()
+            atBottom = true
+            scrollTarget = queue.last.map { .init(id: $0.id) }
+            Task { await refresh() }
+        } catch { problem = error.localizedDescription }
     }
 
     private func refresh() async {
-        let request = UUID()
-        readID = request
+        if updating { needsRefresh = true; return }
+        updating = true
+        defer { loading = false; finishUpdating() }
+        let mailbox = mailbox
         do {
+            queue = try mailbox.pendingChat()
+            var deliveryProblem: String?
+            do { try await mailbox.deliverPendingChat() }
+            catch is CancellationError { return }
+            catch { deliveryProblem = error.localizedDescription }
             let page = try await mailbox.chatHistory()
-            guard readID == request else { return }
-            let previousLast = messages.last?.id
+            try Task.checkCancellation()
+            let firstLoad = messages.isEmpty, previousLast = rows.last?.id
             if page.count == 40, let first = page.first,
                let boundary = messages.firstIndex(where: { $0.id == first.id }) {
                 messages = Array(messages[..<boundary]) + page
@@ -118,19 +146,23 @@ struct CommunityChatView: View {
                 messages = page
                 hasEarlier = page.count == 40
             }
-            if let post = failedPost, messages.contains(where: { $0.id == post.id }) {
-                draft = ""
-                failedPost = nil
+            queue = try mailbox.pendingChat()
+            if let last = rows.last, last.id != previousLast {
+                // Don't pull someone away from the history they're reading.
+                if atBottom || firstLoad { scrollTarget = .init(id: last.id) } else { hasNewMessages = true }
             }
-            if previousLast != messages.last?.id { scrollTarget = messages.last?.id }
             onLatest(messages.last)
-            readProblem = nil
+            problem = deliveryProblem
         } catch is CancellationError { return }
-        catch {
-            guard !Task.isCancelled, readID == request else { return }
-            readProblem = error.localizedDescription
+        catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+
+    private func finishUpdating() {
+        updating = false
+        if needsRefresh {
+            needsRefresh = false
+            Task { await refresh() }
         }
-        loading = false
     }
 
     private func loadEarlier() async {
@@ -142,8 +174,8 @@ struct CommunityChatView: View {
             guard messages.first?.id == first.id else { return }
             messages.insert(contentsOf: page, at: 0)
             hasEarlier = page.count == 40
-            readProblem = nil
+            scrollTarget = .init(id: first.id, anchor: .top)
         } catch is CancellationError { return }
-        catch { readProblem = error.localizedDescription }
+        catch { problem = error.localizedDescription }
     }
 }

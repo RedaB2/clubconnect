@@ -221,17 +221,22 @@ private enum FeedItem: Identifiable {
 
 private struct AnnouncementCard: View {
     @Environment(\.brandTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     let post: ClubAnnouncement
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            let heading = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout())
+            heading {
                 Label("Board update", systemImage: "megaphone.fill")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Text(Date(timeIntervalSince1970: post.postedAt).formatted(.relative(presentation: .named)))
                     .font(.caption).foregroundStyle(.secondary)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                if !typeSize.isAccessibilitySize {
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }
             }
             Text(post.title).font(BrandTypography.title3)
             Text(post.body).font(.callout).lineLimit(4)
@@ -303,6 +308,6 @@ private struct FeedEventCard: View {
             }.padding(16)
         }
         .background(theme.surface).clipShape(.rect(cornerRadius: 22))
-        .sheet(isPresented: $showRSVP) { EventTicketView(eventID: event.id) }
+        .sheet(isPresented: $showRSVP) { EventRSVPView(eventID: event.id) }
     }
 }

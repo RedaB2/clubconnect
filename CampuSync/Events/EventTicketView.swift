@@ -1,65 +1,6 @@
 import PassKit
 import SwiftUI
 
-struct EventTicketView: View {
-    @Environment(ClubStore.self) private var store
-    @Environment(\.brandTheme) private var theme
-    @Environment(\.dismiss) private var dismiss
-    @State private var cancelling = false
-    @State private var saving = false
-    @State private var failure: String?
-    let eventID: String
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                if let event = store.events.first(where: { $0.id == eventID }),
-                   let ticket = store.tickets.first(where: { $0.eventID == eventID }) {
-                    VStack(spacing: 14) {
-                        Label(ticket.status(for: event),
-                              systemImage: event.canceledAt == nil ? "checkmark.circle.fill" : "calendar.badge.minus")
-                            .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
-                        Text(event.title).font(BrandTypography.title).multilineTextAlignment(.center)
-                        Text(event.startsAt.formatted(date: .abbreviated, time: .shortened))
-                        Text(event.location).foregroundStyle(.secondary)
-                        if event.canceledAt == nil, event.endsAt > .now, !ticket.checkedIn {
-                            NavigationLink { MemberPassContent().navigationTitle("Member pass") } label: {
-                                Label("Show member pass", systemImage: "qrcode")
-                            }.buttonStyle(.borderedProminent)
-                            Button("Cancel RSVP", role: .destructive) { cancelling = true }.disabled(saving)
-                        }
-                    }
-                    .padding(24).frame(maxWidth: 460)
-                    .background(theme.surface, in: RoundedRectangle(cornerRadius: 24)).padding()
-                } else {
-                    ContentUnavailableView("RSVP unavailable", systemImage: "calendar")
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .refreshable { await store.refresh() }
-            .background(theme.canvas)
-            .navigationTitle("Your RSVP").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-            .confirmationDialog("Cancel your RSVP?", isPresented: $cancelling, titleVisibility: .visible) {
-                Button("Cancel RSVP", role: .destructive) {
-                    Task {
-                        saving = true
-                        defer { saving = false }
-                        do { try await store.setRSVP(eventID: eventID, attending: false); dismiss() }
-                        catch { failure = error.localizedDescription }
-                    }
-                }
-                Button("Keep RSVP", role: .cancel) {}
-            } message: { Text("This releases your place at the event. You’ll keep your member pass.") }
-            .alert("RSVP update failed", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(failure ?? "") }
-        }
-    }
-}
-
 struct MemberPassView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -72,7 +13,7 @@ struct MemberPassView: View {
     }
 }
 
-private struct MemberPassContent: View {
+struct MemberPassContent: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
     @State private var pass: MemberPass?
@@ -129,6 +70,7 @@ private struct MemberPassContent: View {
 
     private func load() async {
         error = nil
+        if !store.isPreview { pass = store.loadedPass }
         do { pass = try await store.memberPass() }
         catch { self.error = error.localizedDescription }
     }

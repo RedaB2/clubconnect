@@ -73,6 +73,19 @@ struct AdaptivePhotoRow<Content: View>: View {
     }
 }
 
+/// Drops the icon at accessibility text sizes, where it would squeeze the title in a row of controls.
+struct AdaptiveLabel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            Text(title).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        } else { Label(title, systemImage: systemImage) }
+    }
+}
+
 struct CommunityPhotoPicker: View {
     let label: String
     let removalLabel: String
@@ -86,7 +99,7 @@ struct CommunityPhotoPicker: View {
         let pickerTitle = isLoading ? "Loading image…" : label
         VStack(alignment: .leading, spacing: 12) {
             PhotosPicker(selection: $selected, matching: .images) {
-                Label(pickerTitle, systemImage: "photo.on.rectangle")
+                AdaptiveLabel(title: pickerTitle, systemImage: "photo.on.rectangle")
             }
             if data != nil {
                 Button(removalLabel, role: .destructive) {
@@ -99,7 +112,7 @@ struct CommunityPhotoPicker: View {
                 Text(problem).font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.borderless).multilineTextAlignment(.leading)
         .task(id: selected) {
             guard let selected else {
                 isLoading = false
@@ -159,5 +172,10 @@ private enum CommunityImageProcessor {
 }
 
 extension String {
-    var communityTrimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Text made only of invisible characters, such as zero-width spaces, counts as empty.
+    var communityTrimmed: String {
+        let text = trimmingCharacters(in: .whitespacesAndNewlines)
+        let visible = text.unicodeScalars.contains { !$0.properties.isWhitespace && !$0.properties.isDefaultIgnorableCodePoint }
+        return visible ? text : ""
+    }
 }

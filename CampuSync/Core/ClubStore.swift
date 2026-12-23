@@ -279,6 +279,8 @@ final class ClubStore {
         }
     }
 
+    // Kept for the session so a member can reopen their code at the door without a signal.
+    private(set) var loadedPass: MemberPass?
     private var pendingCreation: (name: String, id: String)?
     private func creationID(for name: String) -> String {
         if let pendingCreation, pendingCreation.name == name { return pendingCreation.id }
@@ -427,6 +429,7 @@ final class ClubStore {
         enrollmentClubID = "menasa"
         completingProfile = false
         pendingCreation = nil
+        loadedPass = nil
         catalog = []
         alumniProfile = nil
         alumniApplications = []
@@ -527,7 +530,9 @@ final class ClubStore {
 
     func memberPass() async throws -> MemberPass {
         if isPreview { return MemberPass(code: MemberPass.sampleCode, name: me.name) }
-        return try JSONDecoder().decode(MemberPass.self, from: await rpc("my_member_pass", body: Data("{}".utf8)))
+        let fresh = try JSONDecoder().decode(MemberPass.self, from: await rpc("my_member_pass", body: Data("{}".utf8)))
+        loadedPass = fresh
+        return fresh
     }
 
     func memberWalletPass() async throws -> Data {
@@ -541,7 +546,7 @@ final class ClubStore {
             guard self.club.id == target, self.isAdmin else { throw ClubFailure("Organizer access required.") }
             if self.isPreview {
                 guard let event = self.events.first(where: { $0.id == eventID }),
-                      event.canceledAt == nil, event.endsAt > .now else { throw ClubFailure("This event is closed for check-in.") }
+                      event.acceptsCheckIn else { throw ClubFailure("This event is closed for check-in.") }
                 guard code == MemberPass.sampleCode else { throw ClubFailure("No member of this club matches that code.") }
                 let status: EventMemberStatus.Status
                 if let i = self.state.tickets.firstIndex(where: { $0.eventID == eventID }) {
@@ -732,7 +737,7 @@ extension ClubStore {
         return try await serialized {
             guard self.canPublishAnnouncements(in: id) else { throw ClubFailure("Current club leadership or e-board membership required.") }
             let title = title.communityTrimmed, message = message.communityTrimmed
-            guard (1...100).contains(title.count), (1...2000).contains(message.count) else { throw ClubFailure("Use a title of up to 100 characters and a message of up to 2,000 characters.") }
+            guard (1...100).contains(title.unicodeScalars.count), (1...2000).contains(message.unicodeScalars.count) else { throw ClubFailure("Use a title of up to 100 characters and a message of up to 2,000 characters.") }
             if self.isPreview {
                 guard self.club.id == id else { throw ClubFailure("Open this club again.") }
                 var sample = self.state

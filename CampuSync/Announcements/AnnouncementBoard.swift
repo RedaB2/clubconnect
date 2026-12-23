@@ -90,7 +90,6 @@ struct AnnouncementBoard: View {
             problem = nil
         } catch {
             guard !Task.isCancelled, latestRequest == key else { return }
-            board = nil
             problem = error.localizedDescription
         }
     }
@@ -124,6 +123,7 @@ struct AnnouncementComposer: View {
     @State private var message = ""
     @State private var saving = false
     @State private var problem: String?
+    private var edited: Bool { !title.communityTrimmed.isEmpty || !message.communityTrimmed.isEmpty }
 
     var body: some View {
         NavigationStack {
@@ -138,7 +138,7 @@ struct AnnouncementComposer: View {
             }.brandListBackground()
             .navigationTitle("New announcement").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: edited).disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Post") {
                         saving = true
@@ -148,42 +148,96 @@ struct AnnouncementComposer: View {
                                 let fresh = try await store.publishAnnouncement(club.id, id: postID, title: title, message: message)
                                 onPost(fresh)
                                 dismiss()
-                            } catch { problem = error.localizedDescription }
+                            } catch { await recover(from: error) }
                         }
                     }
-                    .disabled(saving || !(1...100).contains(title.communityTrimmed.count) || !(1...2000).contains(message.communityTrimmed.count))
+                    .disabled(saving || !(1...100).contains(title.communityTrimmed.unicodeScalars.count)
+                              || !(1...2000).contains(message.communityTrimmed.unicodeScalars.count))
                 }
             }.disabled(saving)
-        }.interactiveDismissDisabled(saving)
+        }.keepsUnsavedChanges(edited, saving: saving)
+    }
+
+    // The post may have been saved even though its response was lost. Finish when it matches the draft.
+    private func recover(from error: Error) async {
+        guard let board = try? await store.announcementBoard(club.id),
+              let posted = board.posts.first(where: { $0.id == postID }) else {
+            problem = error.localizedDescription
+            return
+        }
+        onPost(board)
+        if posted.title == title.communityTrimmed && posted.body == message.communityTrimmed { dismiss() }
+        else {
+            postID = UUID()
+            problem = "Your earlier version was already posted. Post again to share this one as a separate announcement."
+        }
     }
 }
 
 struct AnnouncementDetail: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSize
+    @ScaledMetric(relativeTo: .subheadline) private var labelHeight: CGFloat = 34
     let post: ClubAnnouncement
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(post.title).font(BrandTypography.title).accessibilityAddTraits(.isHeader)
-                Label(store.club.name + " board", systemImage: "megaphone.fill")
-                    .font(.headline).foregroundStyle(theme.accent)
-                Text(Date(timeIntervalSince1970: post.postedAt).formatted(date: .abbreviated, time: .shortened))
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Text(post.body).textSelection(.enabled).lineSpacing(3)
-                Divider()
-                NavigationLink {
-                    AnnouncementBoard(club: store.club)
-                } label: {
-                    Label("All announcements and alerts", systemImage: "bell")
-                        .frame(minHeight: 44)
+        GeometryReader { container in
+            let inset = container.safeAreaInsets.top
+            let available = container.size.height + inset
+            let compact = verticalSize == .compact || typeSize.isAccessibilitySize
+            let height = compact ? min(200, available * 0.36) : min(380, available * 0.36)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ClubCover(club: store.club).dissolvingArtwork()
+                        .frame(height: height).padding(.top, -inset)
+                    message
+                        .padding(.top, -(height * 0.12 + labelHeight)).padding(.bottom, 24)
                 }
             }
-            .padding(22).frame(maxWidth: 640, alignment: .leading)
-            .background(theme.surface, in: .rect(cornerRadius: 22)).padding()
+            .scrollClipDisabled()
+            .softTopEdge()
         }
-        .frame(maxWidth: .infinity).background(theme.canvas)
+        .background(theme.canvas.ignoresSafeArea())
         .navigationTitle("Board update").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var message: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("From the board", systemImage: "megaphone.fill")
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                    .padding(.horizontal, 13).padding(.vertical, 6).frame(minHeight: labelHeight)
+                    .background(theme.surface, in: .rect(cornerRadius: 22))
+                Text(post.title).font(BrandTypography.largeTitle).foregroundStyle(theme.ink)
+                    // One step past this, longer words no longer fit on a line and break.
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) {
+                    if !typeSize.isAccessibilitySize { ClubBadge(club: store.club, side: 24) }
+                    Text(store.club.name + " · " + Date(timeIntervalSince1970: post.postedAt).formatted(date: .abbreviated, time: .shortened))
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+            }
+            Text(post.body).font(.title3).lineSpacing(5).foregroundStyle(theme.ink.opacity(0.9))
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            NavigationLink {
+                AnnouncementBoard(club: store.club)
+            } label: {
+                HStack {
+                    Label("All announcements and alerts", systemImage: "bell")
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                .padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 52)
+                .background(theme.surface, in: .rect(cornerRadius: 18))
+            }.buttonStyle(.plain)
+            UpcomingClubEvents(now: .now)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20).frame(maxWidth: 640).frame(maxWidth: .infinity)
     }
 }

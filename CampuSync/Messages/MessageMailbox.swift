@@ -47,6 +47,9 @@ struct MessageMailbox {
         var recipientNames: [String: String]?
         var sampleHistory: [DirectMessage] = []
         var sampleChat: [CommunityMessage]?
+        var outgoingChat: [CommunityMessage]?
+        // Unsent text by recipient, with communityDraft for the club chat.
+        var drafts: [String: String]?
     }
 
     init(_ store: ClubStore, clubID: String) {
@@ -158,14 +161,31 @@ struct MessageMailbox {
         return state.outgoing.map { ($0, state.recipientNames?[$0.recipient]) }
     }
 
+    static let communityDraft = "community"
+
+    func draft(for recipient: String) -> String {
+        guard (try? checkScope()) != nil else { return "" }
+        return (try? load())?.drafts?[recipient] ?? ""
+    }
+
+    func saveDraft(_ text: String, for recipient: String) {
+        guard (try? checkScope()) != nil, var state = try? load() else { return }
+        let text = text.communityTrimmed.isEmpty ? nil : text
+        guard state.drafts?[recipient] != text else { return }
+        state.drafts = state.drafts ?? [:]
+        state.drafts?[recipient] = text
+        try? save(state)
+    }
+
     func enqueue(_ text: String, to member: Member) throws {
         try checkScope()
         let peer = member.id
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = text.communityTrimmed
         guard !body.isEmpty, body.unicodeScalars.count <= 4000 else { throw ClubFailure("Enter a message of up to 4,000 characters.") }
         guard peer != me, !sample || store.sampleMessageMembers(in: club).contains(where: { $0.id == peer }) else { throw ClubFailure("Choose another member of this club.") }
         let message = DirectMessage(id: UUID().uuidString.lowercased(), sender: me, recipient: peer, body: body, sentAt: .now)
         var state = try load()
+        state.drafts?[peer] = nil
         if sample { state.sampleHistory.append(message) }
         else {
             state.outgoing.append(message)
@@ -254,22 +274,41 @@ extension MessageMailbox {
         return try await call("community_chat_history", fields, as: [CommunityMessage].self)
     }
 
-    func postToChat(_ text: String, id: String) async throws -> CommunityMessage {
+    func pendingChat() throws -> [CommunityMessage] {
+        try checkScope()
+        return try load().outgoingChat ?? []
+    }
+
+    func enqueueChat(_ text: String) throws {
         try checkScope()
         let body = text.communityTrimmed
         guard !body.isEmpty, body.unicodeScalars.count <= 4000 else {
             throw ClubFailure("Enter a message of up to 4,000 characters.")
         }
-        if sample {
-            let messages = try sampleChat()
-            if let posted = messages.first(where: { $0.id == id }) { return posted }
-            let message = CommunityMessage(id: id, clubID: club, sender: me, senderName: store.me.name, body: body, sentAt: .now)
-            var state = try load()
-            state.sampleChat = messages + [message]
-            try save(state)
-            return message
+        let message = CommunityMessage(id: UUID().uuidString.lowercased(), clubID: club, sender: me,
+                                       senderName: store.me.name, body: body, sentAt: .now)
+        let history = sample ? try sampleChat() : []
+        var state = try load()
+        state.drafts?[Self.communityDraft] = nil
+        if sample { state.sampleChat = history + [message] }
+        else { state.outgoingChat = (state.outgoingChat ?? []) + [message] }
+        try save(state)
+    }
+
+    func removeFromChatOutbox(_ id: String) throws {
+        try checkScope()
+        var state = try load()
+        state.outgoingChat?.removeAll { $0.id == id }
+        try save(state)
+    }
+
+    func deliverPendingChat() async throws {
+        // Stop at the first failure to preserve the order in which messages were written.
+        for queued in try pendingChat() {
+            let _: CommunityMessage = try await call("send_community_message",
+                ["content": queued.body, "message_id": queued.id], as: CommunityMessage.self)
+            try removeFromChatOutbox(queued.id)
         }
-        return try await call("send_community_message", ["content": body, "message_id": id], as: CommunityMessage.self)
     }
 
     // Older sample outboxes don't contain this key. Seed only once so times stay put across launches.
@@ -346,9 +385,12 @@ struct AccountMessageInbox {
     func deliverPending() async throws {
         var firstProblem: Error?
         for clubID in clubIDs {
-            do { try await MessageMailbox(store, clubID: clubID).deliverPending() }
-            catch is CancellationError { throw CancellationError() }
-            catch { if firstProblem == nil { firstProblem = error } }
+            let mailbox = MessageMailbox(store, clubID: clubID)
+            for deliver in [{ try await mailbox.deliverPending() }, { try await mailbox.deliverPendingChat() }] {
+                do { try await deliver() }
+                catch is CancellationError { throw CancellationError() }
+                catch { if firstProblem == nil { firstProblem = error } }
+            }
         }
         if let firstProblem { throw firstProblem }
     }

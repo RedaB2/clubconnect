@@ -97,6 +97,9 @@ struct ClubEvent: Identifiable, Codable, Hashable {
     var category: String
     var canceledAt: Date? = nil
     var postedAt: Date? = nil
+
+    // Matches the server. Events run late, so attendance stays open for a day after the scheduled end.
+    var acceptsCheckIn: Bool { canceledAt == nil && endsAt.addingTimeInterval(86_400) > .now }
 }
 
 struct EventTicket: Identifiable, Codable, Hashable {
@@ -188,6 +191,15 @@ struct CommunityState: Codable {
                                 body: "We’re pairing students with alumni for a monthly coffee chat. Message the board with a field you’re curious about by Friday.",
                                 postedAt: now.timeIntervalSince1970 - 7200)
            ]))
+    }
+}
+
+extension KeyedDecodingContainer {
+    // Synthesized decoders use this overload for optional images. One unreadable photo
+    // falls back to initials instead of failing the roster or inbox that contains it.
+    func decodeIfPresent(_ type: Data.Type, forKey key: Key) throws -> Data? {
+        guard contains(key), try !decodeNil(forKey: key) else { return nil }
+        return try? decode(Data.self, forKey: key)
     }
 }
 

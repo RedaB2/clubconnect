@@ -4,6 +4,7 @@ struct EventDetailView: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var height
     @State private var sheet: EventSheet?
     @State private var confirmingCancellation = false
     @State private var reserving = false
@@ -29,7 +30,7 @@ struct EventDetailView: View {
                         if store.isAdmin && event.canceledAt == nil {
                             ToolbarItem(placement: .primaryAction) {
                                 Menu {
-                                    if event.endsAt > .now {
+                                    if event.acceptsCheckIn {
                                         Button { sheet = .checkIn } label: { Label("Check in members", systemImage: "qrcode.viewfinder") }
                                     }
                                     Button { sheet = .edit } label: { Label("Edit event", systemImage: "pencil") }
@@ -66,7 +67,7 @@ struct EventDetailView: View {
                             EventCalendarEditor(title: event.title, start: event.startsAt, end: event.endsAt,
                                                 location: event.location, notes: event.summary, url: store.isPreview ? nil : store.eventURL(event.id)) { sheet = nil }
                         case .ticket:
-                            EventTicketView(eventID: event.id)
+                            EventRSVPView(eventID: event.id)
                         case .checkIn:
                             if store.isAdmin { EventCheckInView(event: event) }
                         }
@@ -86,7 +87,7 @@ struct EventDetailView: View {
     private func details(_ event: ClubEvent) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                if !typeSize.isAccessibilitySize, let artwork = event.bundledArtwork {
+                if !typeSize.isAccessibilitySize, height != .compact, let artwork = event.bundledArtwork {
                     Rectangle()
                         .fill(theme.wash)
                         .frame(height: 178)

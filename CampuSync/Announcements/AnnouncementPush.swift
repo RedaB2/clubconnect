@@ -16,15 +16,23 @@ import UserNotifications
         AnnouncementPush.shared.registrationProblem = "This device couldn’t register for push alerts. Try again."
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+    // UIKit expects these completions on the main thread. The async delegate variants can finish on any thread.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         let account = notification.request.content.userInfo["account"] as? String
-        return await AnnouncementPush.shared.canPresent(account) ? [.banner, .sound, .list] : []
+        Task { @MainActor in
+            completionHandler(AnnouncementPush.shared.canPresent(account) ? [.banner, .sound, .list] : [])
+        }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        guard let club = info["club"] as? String, let account = info["account"] as? String else { return }
-        await AnnouncementPush.shared.open(club: club, account: account)
+        let club = info["club"] as? String, account = info["account"] as? String
+        Task { @MainActor in
+            if let club, let account { AnnouncementPush.shared.open(club: club, account: account) }
+            completionHandler()
+        }
     }
 }
 

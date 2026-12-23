@@ -17,7 +17,7 @@ struct MessageThreadView: View {
     @State private var updating = false
     @State private var needsRefresh = false
     @State private var problem: String?
-    @State private var scrollTarget: String?
+    @State private var scrollTarget: ConversationScrollTarget?
 
     var body: some View {
         ScrollViewReader { reader in
@@ -35,10 +35,13 @@ struct MessageThreadView: View {
                         }
                     }
                     ForEach(Array(transcript.enumerated()), id: \.element.id) { index, message in
-                        if index == 0 || !Calendar.current.isDate(message.sentAt, inSameDayAs: transcript[index - 1].sentAt) {
-                            MessageDayDivider(date: message.sentAt)
-                        }
-                        bubble(message).id(message.id)
+                        // One row per message. As separate rows, scrolling to a day's first message stops at its date.
+                        VStack(spacing: 12) {
+                            if index == 0 || !Calendar.current.isDate(message.sentAt, inSameDayAs: transcript[index - 1].sentAt) {
+                                MessageDayDivider(date: message.sentAt)
+                            }
+                            bubble(message)
+                        }.id(message.id)
                     }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 18)
@@ -47,9 +50,8 @@ struct MessageThreadView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.canvas)
-            .onChange(of: scrollTarget) { _, id in
-                if let id { reader.scrollTo(id, anchor: .bottom) }
-            }
+            .startsAtNewestMessage()
+            .scrolls(reader, to: $scrollTarget)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem,
@@ -58,6 +60,9 @@ struct MessageThreadView: View {
         .navigationTitle(member.name)
         .modifier(ThreadClubSubtitle(memberName: member.name, clubName: club.name))
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if draft.isEmpty { draft = MessageMailbox(store, clubID: club.id).draft(for: member.id) } }
+        .onDisappear { MessageMailbox(store, clubID: club.id).saveDraft(draft, for: member.id) }
+        .onChange(of: scene) { _, phase in if phase != .active { MessageMailbox(store, clubID: club.id).saveDraft(draft, for: member.id) } }
         .toolbar(width == .compact ? .hidden : .automatic, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -111,13 +116,13 @@ struct MessageThreadView: View {
     }
 
     private func send() async {
-        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !draft.communityTrimmed.isEmpty else { return }
         do {
             let mailbox = MessageMailbox(store, clubID: club.id)
             try mailbox.enqueue(draft, to: member)
             draft = ""
             queue = try mailbox.pending(member.id)
-            scrollTarget = queue.last?.id
+            scrollTarget = queue.last.map { .init(id: $0.id) }
             await refresh()
             await refreshInbox?()
         } catch { problem = error.localizedDescription }
@@ -145,7 +150,7 @@ struct MessageThreadView: View {
                 older = page.count == 40
             }
             queue = try mailbox.pending(member.id)
-            if let last = page.last, originalLast != last.id { scrollTarget = last.id }
+            if let last = page.last, originalLast != last.id { scrollTarget = .init(id: last.id) }
             if let last = page.last(where: { $0.recipient == mailbox.me && $0.readAt == nil }) {
                 try await mailbox.markRead(member.id, through: last)
             }
@@ -170,7 +175,7 @@ struct MessageThreadView: View {
             let page = try await MessageMailbox(store, clubID: club.id).history(member.id, cursor: first.id)
             messages.insert(contentsOf: page, at: 0)
             older = page.count == 40
-            scrollTarget = first.id
+            scrollTarget = .init(id: first.id, anchor: .top)
         } catch { problem = error.localizedDescription }
     }
 }

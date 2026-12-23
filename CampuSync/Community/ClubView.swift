@@ -544,13 +544,13 @@ private struct ClubEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .disabled(saving)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: draft != club).disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { save() }
                         .disabled(saving || loadingImage || draft.name.communityTrimmed.isEmpty || draft.fullName.communityTrimmed.isEmpty)
                 }
             }
-            .interactiveDismissDisabled(saving)
+            .keepsUnsavedChanges(draft != club, saving: saving)
             .alert("Couldn’t save club", isPresented: Binding(
                 get: { problem != nil }, set: { if !$0 { problem = nil } }
             )) { Button("OK") {} } message: { Text(problem ?? "") }

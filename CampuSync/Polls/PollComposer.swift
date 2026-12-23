@@ -27,6 +27,8 @@ struct PollComposer: View {
         return filled.count != Set(filled).count
     }
 
+    private var edited: Bool { !prompt.communityTrimmed.isEmpty || options.contains { !$0.isEmpty } }
+
     private var valid: Bool {
         (1...160).contains(question.unicodeScalars.count) && !duplicate &&
             options.allSatisfy { (1...60).contains($0.unicodeScalars.count) }
@@ -91,7 +93,7 @@ struct PollComposer: View {
             .navigationTitle("New poll")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: edited).disabled(saving) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Post", action: publish)
                         .accessibilityIdentifier("post-poll")
@@ -99,7 +101,7 @@ struct PollComposer: View {
                 }
             }
         }
-        .interactiveDismissDisabled(saving)
+        .keepsUnsavedChanges(edited, saving: saving)
     }
 
     private func publish() {
