@@ -114,9 +114,11 @@ struct EventTicket: Identifiable, Codable, Hashable {
     }
 }
 
-struct MemberPass: Decodable {
+struct MemberPass: Codable {
     let code: String
     let name: String
+    // When this device last received the pass from the server.
+    var savedAt: Date?
 
     // Reserved for the local fictional account. It cannot match a live hexadecimal credential.
     static let sampleCode = "SAMP1E00CAFE2026"

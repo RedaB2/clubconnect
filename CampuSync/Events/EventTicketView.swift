@@ -39,7 +39,12 @@ struct MemberPassContent: View {
                         .textSelection(.enabled).accessibilityIdentifier("member-pass-code")
                     Text("Show this code at any of your club events. The organizer can look up your RSVP and check you in.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    if store.isPreview || !PKAddPassesViewController.canAddPasses() {
+                    if error != nil, let savedAt = pass.savedAt {
+                        // Issuing a Wallet pass needs the server too, so the note takes that button's place.
+                        Text("CampuSync couldn’t refresh your pass. This copy was saved \(savedAt.formatted(date: .abbreviated, time: .shortened)). The organizer’s scan confirms your membership and RSVP.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            .accessibilityIdentifier("saved-pass-note")
+                    } else if store.isPreview || !PKAddPassesViewController.canAddPasses() {
                         Text(store.isPreview ? "This sample pass works in the demo. Sign in to add your personal member pass to Apple Wallet."
                              : "Open this pass on a compatible iPhone to add it to Apple Wallet.")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -72,7 +77,11 @@ struct MemberPassContent: View {
         error = nil
         if !store.isPreview { pass = store.loadedPass }
         do { pass = try await store.memberPass() }
-        catch { self.error = error.localizedDescription }
+        catch {
+            // The server's refusal also discards the saved copy.
+            if !store.isPreview { pass = store.loadedPass }
+            self.error = error.localizedDescription
+        }
     }
 
     @MainActor private func openWallet() async {

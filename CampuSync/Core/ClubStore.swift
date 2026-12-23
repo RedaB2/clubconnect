@@ -78,6 +78,7 @@ final class ClubStore {
             if defaults.string(forKey: modeKey) == "sample" { openSample() }
             return
         }
+        loadedPass = auth.savedPass()
         await loadMembership()
         if phase == .community, defaults.string(forKey: modeKey) == "sample" { openSample() }
     }
@@ -141,6 +142,7 @@ final class ClubStore {
         accessGeneration = UUID()
         isPreview = false
         sampleClubs = nil
+        loadedPass = auth.savedPass()
         defaults.removeObject(forKey: modeKey)
         await loadMembership()
     }
@@ -156,6 +158,7 @@ final class ClubStore {
                 if !catalog.contains(where: { $0.id == enrollmentClubID }) { enrollmentClubID = catalog.first?.id ?? "menasa" }
                 completingProfile = false
                 phase = isAlumniAccount && alumniProfile != nil ? .alumniClubs : .enrollment
+                if phase == .alumniClubs { keepPassOffline() } else { forgetPass() }
                 return
             }
             try await loadClub(selected.id)
@@ -163,6 +166,7 @@ final class ClubStore {
             enrollmentClubID = selected.id
             suggestedName = me.name
             phase = completingProfile ? .enrollment : .community
+            keepPassOffline()
         } catch {
             guard generation == accessGeneration else { return }
             phase = auth.hasSession ? .reconnect : .welcome
@@ -200,6 +204,7 @@ final class ClubStore {
         pendingCreation = nil
         completingProfile = false
         phase = .community
+        keepPassOffline()
     }
 
     func reloadCatalog() async throws {
@@ -282,7 +287,7 @@ final class ClubStore {
         }
     }
 
-    // Kept for the session so a member can reopen their code at the door without a signal.
+    // Kept on the device so a member can reopen their code at the door without a signal.
     private(set) var loadedPass: MemberPass?
     private var pendingCreation: (name: String, id: String)?
     private func creationID(for name: String) -> String {
@@ -533,9 +538,30 @@ final class ClubStore {
 
     func memberPass() async throws -> MemberPass {
         if isPreview { return MemberPass(code: MemberPass.sampleCode, name: me.name) }
-        let fresh = try JSONDecoder().decode(MemberPass.self, from: await rpc("my_member_pass", body: Data("{}".utf8)))
-        loadedPass = fresh
-        return fresh
+        let account = auth.accountEmail
+        do {
+            var fresh = try JSONDecoder().decode(MemberPass.self, from: await rpc("my_member_pass", body: Data("{}".utf8)))
+            // A reply that crosses an account change belongs to the previous account.
+            guard account == auth.accountEmail else { throw CancellationError() }
+            fresh.savedAt = .now
+            auth.save(fresh)
+            loadedPass = fresh
+            return fresh
+        } catch let error as ServerError where error.code == "42501" {
+            if account == auth.accountEmail { forgetPass() }
+            throw error
+        }
+    }
+
+    // Fetch ahead of time, so the pass is there offline even for someone who has never opened it.
+    private func keepPassOffline() {
+        guard !isPreview else { return }
+        Task { _ = try? await memberPass() }
+    }
+
+    private func forgetPass() {
+        auth.removePass()
+        loadedPass = nil
     }
 
     func memberWalletPass() async throws -> Data {

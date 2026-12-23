@@ -101,6 +101,7 @@ private struct AppRoot: View {
     @State private var alumniRequestTarget: ClubListing?
     @State private var switchingToInvitation: String?
     @State private var presentedApplicationLink: String?
+    @State private var showingSavedPass = false
 
     @ViewBuilder private var content: some View {
         switch store.phase {
@@ -118,14 +119,24 @@ private struct AppRoot: View {
         case .alumniClubs: AlumniMembershipView(showingInvitation: alumniRequestTarget != nil)
         case .community: tabs.brandScope(store.club).id(store.isPreview)
         case .reconnect:
-            ContentUnavailableView {
-                Label("Couldn’t load your club", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text("Check your connection and try again.")
-            } actions: {
-                Button("Try again") { Task { await store.loadMembership() } }
-                Button("Sign out") { Task { try? await store.leaveSession() } }
+            ViewThatFits(in: .vertical) {
+                reconnect
+                // The largest text sizes need more than one screen.
+                ScrollView { reconnect.padding(.vertical) }
             }
+            .sheet(isPresented: $showingSavedPass) { MemberPassView() }
+        }
+    }
+
+    private var reconnect: some View {
+        ContentUnavailableView {
+            Label("Couldn’t load your club", systemImage: "wifi.exclamationmark")
+        } description: {
+            Text("Check your connection and try again.")
+        } actions: {
+            Button("Try again") { Task { await store.loadMembership() } }
+            if store.loadedPass != nil { Button("Show member pass") { showingSavedPass = true } }
+            Button("Sign out") { Task { try? await store.leaveSession() } }
         }
     }
 
