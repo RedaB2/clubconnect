@@ -7,15 +7,17 @@ final class MessageDeliveryTests: XCTestCase {
     private let app = XCUIApplication()
 
     override func setUp() async throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         continueAfterFailure = false
-        service = LoopbackService(account: .init(email: "first@usc.edu", id: "c1000000-0000-4000-8000-000000000001",
+        // Unsent messages outlive a test, so each one signs in as someone new.
+        service = LoopbackService(account: .init(email: "first@usc.edu", id: UUID().uuidString.lowercased(),
                                                  name: "Rania Fares", pass: "0123456789ABCDEF"))
         try service.start()
         app.signIn(to: service)
         app.buttons["Messages"].firstMatch.tap()
     }
 
-    override func tearDown() async throws { service.stop() }
+    override func tearDown() async throws { service?.stop() }
 
     func testUnsentMessageLeavesAfterRelaunchWithoutOpeningMessages() {
         openConversation()

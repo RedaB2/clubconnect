@@ -8,7 +8,8 @@ final class MessageReadingTests: XCTestCase {
 
     override func setUp() async throws {
         continueAfterFailure = false
-        service = LoopbackService(account: .init(email: "first@usc.edu", id: "c1000000-0000-4000-8000-000000000001",
+        // Unsent messages outlive a test, so each one signs in as someone new.
+        service = LoopbackService(account: .init(email: "first@usc.edu", id: UUID().uuidString.lowercased(),
                                                  name: "Rania Fares", pass: "0123456789ABCDEF"))
         try service.start()
     }
@@ -43,7 +44,8 @@ final class MessageReadingTests: XCTestCase {
         XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
     }
 
-    func testMessageArrivingAfterLeavingStaysUnread() {
+    func testMessageArrivingAfterLeavingStaysUnread() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         service.receive("Hello")
         openConversation()
         waitUntil { service.calls("read_messages").count == 1 }
@@ -63,6 +65,34 @@ final class MessageReadingTests: XCTestCase {
         service.release()
         Thread.sleep(forTimeInterval: 3)
         XCTAssertEqual(service.calls("read_messages").count, 1, "Only an open conversation is marked as read")
+    }
+
+    func testMessageArrivingInTheBackgroundIsReadOnReturn() {
+        service.receive("Hello")
+        openConversation()
+        waitUntil { service.calls("read_messages").count == 1 }
+        XCUIDevice.shared.press(.home)
+        service.receive("Are you around?")
+        Thread.sleep(forTimeInterval: 8)
+        XCTAssertEqual(service.calls("read_messages").count, 1)
+        app.activate()
+        XCTAssertTrue(message("Mina Saab, Are you around?,").waitForExistence(timeout: 8))
+        waitUntil { service.calls("read_messages").count == 2 }
+    }
+
+    /// On iPad the conversation stays open while another tab covers it.
+    func testMessageArrivingBehindAnotherTabIsReadOnReturn() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        service.receive("Hello")
+        openConversation()
+        waitUntil { service.calls("read_messages").count == 1 }
+        app.buttons["Home"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["home-member-pass"].firstMatch.waitForExistence(timeout: 5))
+        service.receive("Are you around?")
+        Thread.sleep(forTimeInterval: 8)
+        XCTAssertEqual(service.calls("read_messages").count, 1)
+        app.buttons["Messages"].firstMatch.tap()
+        waitUntil { service.calls("read_messages").count == 2 }
     }
 
     func testSpacesAroundAMessageDoNotCountTowardTheLimit() {
