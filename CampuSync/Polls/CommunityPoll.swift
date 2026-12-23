@@ -13,6 +13,7 @@ struct CommunityPoll: Codable, Identifiable {
     let endsAt: Double
     var choices: [Choice]
     var selection: Int?
+    var mine: Bool? = nil
 
     var totalVotes: Int { choices.reduce(0) { $0 + $1.votes } }
     var closeDate: Date { Date(timeIntervalSince1970: endsAt) }
@@ -85,7 +86,7 @@ extension ClubStore {
                 let now = Date.now.timeIntervalSince1970
                 let poll = CommunityPoll(id: id, clubID: clubID, question: prompt, postedAt: now,
                                          endsAt: now + Double(days * 86_400),
-                                         choices: options.map { .init(title: $0, votes: 0) })
+                                         choices: options.map { .init(title: $0, votes: 0) }, mine: true)
                 polls.insert(poll, at: 0)
                 sample.samplePolls = Array(polls.prefix(50))
                 try self.persist(sample)

@@ -6,6 +6,7 @@ struct ClubAnnouncement: Codable, Identifiable {
     var title: String
     var body: String
     var postedAt: Double
+    var mine: Bool?
 }
 
 struct AnnouncementBoardData: Codable {
@@ -38,16 +39,28 @@ struct AnnouncementBoard: View {
                          "Announcements stay here when push alerts are off.")
                 }.listRowBackground(theme.surface)
                 Section {
-                    if board.posts.isEmpty {
+                    let posts = board.posts.filter { !store.isDeleted($0.id.uuidString) }
+                    if posts.isEmpty {
                         Text("No announcements yet").foregroundStyle(.secondary)
                     }
-                    ForEach(board.posts) { post in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(post.title).font(.headline)
-                            Text(post.body).textSelection(.enabled)
-                            Text(Date(timeIntervalSince1970: post.postedAt).formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical, 4)
+                    ForEach(posts) { post in
+                        PostActions(post: ClubPost(post, in: club)) { actions in
+                            let menu = Group {
+                                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = post.title + "\n\n" + post.body }
+                                actions
+                            }
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(post.title).font(.headline)
+                                Text(post.body)
+                                Text(Date(timeIntervalSince1970: post.postedAt).formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            .contextMenu { menu }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityActions { menu }
+                        }
                     }
                 } header: { Text(club.name) }.listRowBackground(theme.surface)
             } else if problem == nil {
@@ -181,6 +194,7 @@ struct AnnouncementDetail: View {
     @Environment(\.verticalSizeClass) private var verticalSize
     @ScaledMetric(relativeTo: .subheadline) private var labelHeight: CGFloat = 34
     let post: ClubAnnouncement
+    let onDelete: () -> Void
 
     var body: some View {
         GeometryReader { container in
@@ -201,6 +215,16 @@ struct AnnouncementDetail: View {
         }
         .background(theme.canvas.ignoresSafeArea())
         .navigationTitle("Board update").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                PostActions(post: ClubPost(post, in: store.club), onDelete: onDelete) { actions in
+                    if !actions.isEmpty {
+                        Menu { actions } label: { Label("More", systemImage: "ellipsis") }
+                            .accessibilityIdentifier("announcement-more")
+                    }
+                }
+            }
+        }
     }
 
     private var message: some View {

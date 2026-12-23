@@ -97,19 +97,32 @@ struct CommunityChatView: View {
         let mine = message.sender == store.me.id
         let waiting = queue.contains { $0.id == message.id }
         let status = waiting ? "Queued" : ""
-        return MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, senderName: message.senderName, status: status)
-            .contextMenu {
-                if waiting && !updating && problem != nil {
-                    Button("Remove from outbox", role: .destructive) {
-                        do {
-                            try mailbox.removeFromChatOutbox(message.id)
-                            queue = try mailbox.pendingChat()
-                        } catch { problem = error.localizedDescription }
+        return PostActions(post: ClubPost(message, mine: mine), onDelete: { removed(message.id, mine: mine) }) { actions in
+            let menu = Group {
+                if !message.isRemoved {
+                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
+                    if !waiting { actions }
+                    else if !updating && problem != nil {
+                        Button("Remove from outbox", role: .destructive) {
+                            do {
+                                try mailbox.removeFromChatOutbox(message.id)
+                                queue = try mailbox.pendingChat()
+                            } catch { problem = error.localizedDescription }
+                        }
                     }
                 }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(mine ? "You" : message.senderName), \(message.body), \(message.sentAt.formatted())\(waiting ? ", Queued" : "")")
+            MessageBubble(text: message.text(mine: mine), sentAt: message.sentAt, mine: mine, senderName: message.senderName,
+                          status: status, isRemoved: message.isRemoved, actions: menu)
+                .accessibilityElement(children: .combine)
+                .accessibilityActions { menu }
+                .accessibilityLabel("\(message.attributedText(mine: mine, separator: ", ")), \(message.sentAt.formatted())\(waiting ? ", Queued" : "")")
+        }
+    }
+
+    private func removed(_ id: String, mine: Bool) {
+        if let index = messages.firstIndex(where: { $0.id == id }) { messages[index].remove(byBoard: !mine) }
+        Task { await refresh() }
     }
 
     // The outbox keeps the message and its ID until the server confirms it, so a retry can't post twice.
@@ -136,16 +149,19 @@ struct CommunityChatView: View {
             do { try await mailbox.deliverPendingChat() }
             catch is CancellationError { return }
             catch { deliveryProblem = error.localizedDescription }
-            let page = try await mailbox.chatHistory()
+            var page = try await mailbox.chatHistory()
+            var more = page.count == 40
+            // Fetch the earlier pages on screen again too, since any message in them may have been removed.
+            while more, let first = page.first, let oldest = messages.first,
+                  first.sentAt > oldest.sentAt, messages.contains(where: { $0.id == first.id }) {
+                let earlier = try await mailbox.chatHistory(before: first.id)
+                page = earlier + page
+                more = earlier.count == 40
+            }
             try Task.checkCancellation()
             let firstLoad = messages.isEmpty, previousLast = rows.last?.id
-            if page.count == 40, let first = page.first,
-               let boundary = messages.firstIndex(where: { $0.id == first.id }) {
-                messages = Array(messages[..<boundary]) + page
-            } else {
-                messages = page
-                hasEarlier = page.count == 40
-            }
+            messages = page
+            hasEarlier = more
             queue = try mailbox.pendingChat()
             if let last = rows.last, last.id != previousLast {
                 // Don't pull someone away from the history they're reading.

@@ -51,8 +51,8 @@ struct CommunityHome: View {
                     case .about:
                         CommunityAbout()
                     case .announcement(let id):
-                        if let post = posts.first(where: { $0.id == id }) {
-                            AnnouncementDetail(post: post)
+                        if let post = posts.first(where: { $0.id == id }), !store.isDeleted(id.uuidString) {
+                            AnnouncementDetail(post: post) { path.removeAll { $0 == route } }
                         } else {
                             AnnouncementBoard(club: store.club)
                         }
@@ -117,9 +117,15 @@ struct CommunityHome: View {
                     ForEach(items) { item in
                         switch item {
                         case .announcement(let post):
-                            Button { path.append(.announcement(post.id)) } label: {
-                                AnnouncementCard(post: post)
-                            }.buttonStyle(.plain)
+                            PostActions(post: ClubPost(post, in: store.club)) { actions in
+                                Button { path.append(.announcement(post.id)) } label: {
+                                    AnnouncementCard(post: post)
+                                }
+                                .buttonStyle(.plain)
+                                .contentShape(.contextMenuPreview, .rect(cornerRadius: 22))
+                                .contextMenu { actions }
+                                .accessibilityActions { actions }
+                            }
                         case .poll(let poll):
                             PollCard(poll: poll) { result in
                                 pollRequest = UUID()
@@ -164,6 +170,8 @@ struct CommunityHome: View {
     private func updates(at date: Date) -> [FeedItem] {
         let registrations = Set(store.tickets.map(\.eventID))
         let events = store.events.filter { $0.endsAt > date && ($0.canceledAt == nil || registrations.contains($0.id)) }
+        let posts = posts.filter { !store.isDeleted($0.id.uuidString) }
+        let polls = polls.filter { !store.isDeleted($0.id.uuidString) }
         return (posts.map(FeedItem.announcement) + polls.map(FeedItem.poll) + events.map(FeedItem.event))
             .sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }
     }
