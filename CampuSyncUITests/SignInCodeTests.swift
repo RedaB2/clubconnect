@@ -27,6 +27,7 @@ final class SignInCodeTests: XCTestCase {
         // Asking for a callback or a challenge would bring back an email link.
         let request = try XCTUnwrap(service.calls("otp").first)
         XCTAssertEqual(request as? [String: String], ["email": "first@usc.edu"])
+        XCTAssertNil(service.query("otp"))
 
         code.tap()
         code.typeText("000000")

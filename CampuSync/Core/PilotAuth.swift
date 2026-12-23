@@ -8,6 +8,8 @@ final class PilotAuth {
     private var generation = UUID()
 
     init() {
+        // Earlier builds saved a pending email link here. Nothing reads it now.
+        try? Keychain.remove(suffix: ".pkce")
         if let bytes = try? Keychain.read() {
             session = try? JSONDecoder().decode(Session.self, from: bytes)
             if session == nil { try? Keychain.remove() }

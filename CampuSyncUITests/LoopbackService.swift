@@ -14,6 +14,7 @@ final class LoopbackService: @unchecked Sendable {
     private let queue = DispatchQueue(label: "loopback-service")
     private var listener: NWListener?
     private var requests: [(name: String, body: [String: Any])] = []
+    private var queries: [String: String] = [:]
     private var refused: Set<String> = []
     private var held: String?
     private var waiting: [(Bool) -> Void] = []
@@ -53,6 +54,7 @@ final class LoopbackService: @unchecked Sendable {
             waiting = []
         }
     }
+    func query(_ name: String) -> String? { queue.sync { queries[name] } }
     func calls(_ name: String) -> [[String: Any]] { queue.sync { requests.filter { $0.name == name }.map(\.body) } }
 
     private func receive(_ connection: NWConnection, _ received: Data) {
@@ -67,10 +69,12 @@ final class LoopbackService: @unchecked Sendable {
                 .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
             let body = bytes[split.upperBound...]
             guard body.count >= length else { return done ? connection.cancel() : receive(connection, bytes) }
-            let path = head[0].split(separator: " ")[1].split(separator: "?")[0]
+            let target = head[0].split(separator: " ")[1].split(separator: "?")
+            let path = target[0]
             let name = String(path.split(separator: "/").last ?? "")
             let input = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
             requests.append((name, input))
+            if target.count > 1 { queries[name] = String(target[1]) }
             let answer = { (failing: Bool) in
                 let (status, reply) = failing ? (500, ["message": "Unavailable"]) : self.respond(to: name, input)
                 let content = try! JSONSerialization.data(withJSONObject: reply, options: .fragmentsAllowed)
