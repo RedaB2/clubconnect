@@ -77,7 +77,7 @@ struct MessageDayDivider: View {
     }
 }
 
-struct MessageBubble: View {
+struct MessageBubble<Actions: View>: View {
     @Environment(\.brandTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     let text: String
@@ -85,6 +85,9 @@ struct MessageBubble: View {
     let mine: Bool
     var senderName: String? = nil
     var status = ""
+    var isRemoved = false
+    /// A long-press menu on the bubble. It replaces text selection, so include a way to copy.
+    let actions: Actions
 
     var body: some View {
         let bubbleShape = UnevenRoundedRectangle(topLeadingRadius: 19, bottomLeadingRadius: mine ? 19 : 5,
@@ -96,10 +99,18 @@ struct MessageBubble: View {
                 if let senderName, !mine {
                     Text(senderName).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
                 }
-                Text(text).textSelection(.enabled)
-                    .foregroundStyle(mine ? BrandTheme.label(on: theme.accent) : theme.ink)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(mine ? theme.accent : theme.surface, in: bubbleShape)
+                if isRemoved {
+                    Text(text).font(.subheadline).italic().foregroundStyle(theme.ink.opacity(0.7))
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .overlay { bubbleShape.strokeBorder(theme.ink.opacity(0.16)) }
+                } else {
+                    let bubble = Text(text)
+                        .foregroundStyle(mine ? BrandTheme.label(on: theme.accent) : theme.ink)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .background(mine ? theme.accent : theme.surface, in: bubbleShape)
+                    if Actions.self == EmptyView.self { bubble.textSelection(.enabled) }
+                    else { bubble.contentShape(.contextMenuPreview, bubbleShape).contextMenu { actions } }
+                }
                 HStack(spacing: 5) {
                     Text(sentAt.formatted(date: .omitted, time: .shortened))
                     if !status.isEmpty { Text(status) }
@@ -107,6 +118,12 @@ struct MessageBubble: View {
             }
             if !mine { Spacer(minLength: margin) }
         }
+    }
+}
+
+extension MessageBubble where Actions == EmptyView {
+    init(text: String, sentAt: Date, mine: Bool, status: String) {
+        self.init(text: text, sentAt: sentAt, mine: mine, status: status, actions: EmptyView())
     }
 }
 

@@ -74,6 +74,23 @@ Existing clubs only recorded organizer flags. The ownership migration chooses an
 
 Versioned schema changes live in `supabase/migrations/`. The scripts in `supabase/tests/` run against a migrated database with an administrative PostgreSQL connection. They roll back their synthetic users, clubs, messages, and tickets.
 
+### Reports and removed posts
+
+Members can report someone else's chat message, poll or announcement. People can delete their own chat messages. The owner, admins and e-board can delete any chat message, poll or announcement in their club. A deleted chat message leaves a note in its place without the original text. Polls and announcements disappear.
+
+Reports are stored in `club_private.content_reports`, which app accounts can't read. Each row has a copy of the reported text, so it stays readable after the post is deleted. One person can report a post once. In the Supabase dashboard, open **Table Editor**, choose the `club_private` schema and open `content_reports`, or run this in the SQL editor:
+
+```sql
+select r.reported_at, c.name as club, r.kind, r.content, a.name as author, m.name as reported_by, r.post_id
+from club_private.content_reports r
+join club_private.clubs c on c.id=r.club_id
+left join club_private.members a on a.club_id=r.club_id and a.id=r.author
+left join club_private.members m on m.club_id=r.club_id and m.id=r.reporter
+order by r.reported_at desc;
+```
+
+Nothing sends an alert when a report arrives, so check the table regularly or add a Supabase Database Webhook on it. To take down a reported post yourself, delete its row from `polls` or `announcements`. For a chat message, run `update club_private.community_messages set removed_by='board', body='Removed by the board' where id='…'`.
+
 ## Artwork
 
 The sample coffee photo was created with built-in ImageGen and is bundled at [gathering.jpg](CampuSync/Assets.xcassets/Gathering.imageset/gathering.jpg). The welcome photo is an AI-generated campus scene. The five bundled portraits depict fictional members of the sample community and were created with OpenAI image generation. Live members choose their own profile photos. The app icon and launch screen share the CSync mark. CampuSync pairs Bricolage Grotesque SemiBold headings with native interface text. [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) · [Font license](docs/fonts/BricolageGrotesque-OFL.txt)

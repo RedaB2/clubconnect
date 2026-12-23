@@ -14,12 +14,14 @@ struct PollCard: View {
         TimelineView(.explicit([Date.distantPast, poll.closeDate])) { context in
             let closed = context.date >= poll.closeDate || Date.now >= poll.closeDate
             VStack(alignment: .leading, spacing: 12) {
-                Group {
+                HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 10) {
                     if typeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: 4) { heading(closed) }
+                        Spacer(minLength: 0)
                     } else {
                         HStack { heading(closed) }
                     }
+                    more
                 }
                 Text(poll.question)
                     .font(BrandTypography.title3)
@@ -37,6 +39,22 @@ struct PollCard: View {
             }
             .padding(18)
             .background(theme.surface, in: RoundedRectangle(cornerRadius: 22))
+        }
+    }
+
+    private var more: some View {
+        PostActions(post: ClubPost(poll)) { actions in
+            if !actions.isEmpty {
+                Menu { actions } label: {
+                    Image(systemName: "ellipsis").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(theme.ink.opacity(0.62))
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                // A full-size touch target without making the heading any taller.
+                .padding(.vertical, typeSize.isAccessibilitySize ? 0 : -14).padding(.horizontal, -12)
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("poll-\(poll.id.uuidString.lowercased())-more")
+            }
         }
     }
 

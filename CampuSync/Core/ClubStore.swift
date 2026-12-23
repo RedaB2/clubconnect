@@ -8,6 +8,8 @@ final class ClubStore {
     private(set) var isPreview = false
     private(set) var state = CommunityState.sample()
     var notice: String?
+    /// Hides deleted polls and announcements at once, even if a refresh that started earlier still returns them.
+    var deletedPosts: Set<String> = []
     var showAccountDeleted = false
     var suggestedName = ""
     private(set) var alumniProfile: Member?
@@ -773,7 +775,7 @@ extension ClubStore {
                 var sample = self.state
                 var board = sample.sampleAnnouncementBoard ?? AnnouncementBoardData()
                 if !board.posts.contains(where: { $0.id == postID }) {
-                    board.posts.insert(.init(id: postID, title: title, body: message, postedAt: Date.now.timeIntervalSince1970), at: 0)
+                    board.posts.insert(.init(id: postID, title: title, body: message, postedAt: Date.now.timeIntervalSince1970, mine: true), at: 0)
                 }
                 sample.sampleAnnouncementBoard = board
                 try self.persist(sample)

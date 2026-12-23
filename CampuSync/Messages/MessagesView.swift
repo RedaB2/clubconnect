@@ -326,8 +326,7 @@ private struct CommunityChatRow: View {
 
     private var subtitle: String {
         guard let latest else { return "Chat with everyone in \(club.name)" }
-        let author = latest.sender == store.me.id ? "You" : latest.senderName
-        return "\(author): \(latest.body)"
+        return latest.attributedText(mine: latest.sender == store.me.id, separator: ": ")
     }
 
     var body: some View {

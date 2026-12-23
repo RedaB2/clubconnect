@@ -15,8 +15,27 @@ struct CommunityMessage: Codable, Identifiable, Equatable {
     let clubID: String
     let sender: String
     let senderName: String
-    let body: String
+    var body: String
     let sentAt: Date
+    /// "sender" or "board". The server has already replaced the text of a removed message.
+    var removedBy: String? = nil
+
+    var isRemoved: Bool { removedBy != nil }
+
+    mutating func remove(byBoard: Bool) {
+        removedBy = byBoard ? "board" : "sender"
+        body = byBoard ? "Removed by the board" : "Message removed"
+    }
+
+    func text(mine: Bool) -> String {
+        mine && removedBy == "sender" ? "You removed this message" : body
+    }
+
+    /// The same text with its author, for the inbox and VoiceOver.
+    func attributedText(mine: Bool, separator: String) -> String {
+        if mine && removedBy == "sender" { return text(mine: true) }
+        return (mine ? "You" : senderName) + separator + body
+    }
 }
 
 struct InboxConversation: Codable, Identifiable {
@@ -299,6 +318,15 @@ extension MessageMailbox {
         try checkScope()
         var state = try load()
         state.outgoingChat?.removeAll { $0.id == id }
+        try save(state)
+    }
+
+    func removeFromSampleChat(_ id: String) throws {
+        var history = try sampleChat()
+        guard let index = history.firstIndex(where: { $0.id == id }), !history[index].isRemoved else { return }
+        history[index].remove(byBoard: history[index].sender != me)
+        var state = try load()
+        state.sampleChat = history
         try save(state)
     }
 
