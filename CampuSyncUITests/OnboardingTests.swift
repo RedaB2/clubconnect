@@ -39,6 +39,9 @@ final class OnboardingTests: XCTestCase {
         try openWarmLink("campusync://join/menasa", in: app)
         XCTAssertTrue(app.staticTexts["Join MENASA."].waitForExistence(timeout: 8))
         XCTAssertEqual(email.value as? String, "alum@example.org")
+        // Its name isn't known before sign-in.
+        try openWarmLink("campusync://join/b2000000-0000-4000-8000-000000000001", in: app)
+        XCTAssertTrue(app.staticTexts["Join your club."].waitForExistence(timeout: 8))
     }
 
     // Hosted smoke checks use short-lived, mail-free fixture credentials supplied by the test runner.

@@ -25,7 +25,12 @@ final class LoopbackService: @unchecked Sendable {
 
     init(account: Account) { self.account = account }
 
+    /// Call before launching the app. On a device the app talks to the live service whatever address it is
+    /// given, so a test would email real people. It skips there.
     func start() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The stand-in service only works in the simulator.")
+        #else
         let listener = try NWListener(using: .tcp, on: port == 0 ? .any : NWEndpoint.Port(rawValue: port)!)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
@@ -38,6 +43,7 @@ final class LoopbackService: @unchecked Sendable {
         guard ready.wait(timeout: .now() + 5) == .success, let assigned = listener.port else { throw URLError(.cannotConnectToHost) }
         port = assigned.rawValue
         self.listener = listener
+        #endif
     }
 
     /// The app now finds nothing at this address.
