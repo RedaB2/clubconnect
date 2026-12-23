@@ -14,16 +14,27 @@ struct FirstRunIntroduction: View {
     private static let sample = CommunityState.sample()
 
     var body: some View {
-        VStack(spacing: 0) {
+        GeometryReader { screen in page(in: screen.size) }
+            .background(theme.canvas.ignoresSafeArea())
+            .tint(theme.accent)
+            .onChange(of: page) { _, newPage in focusedHeading = newPage }
+    }
+
+    private func page(in screen: CGSize) -> some View {
+        let columns = AccountLayout.usesColumns(in: screen, typeSize: typeSize)
+        // The wordmark, the text and the button share one leading edge.
+        let column: CGFloat = columns ? 844 : 440
+        return VStack(spacing: 0) {
             AccountWordmark()
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .padding(.horizontal, 24)
+                .frame(maxWidth: column, minHeight: 44, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, AccountLayout.margin)
 
             GeometryReader { geometry in
                 TabView(selection: $page) {
                     introduction(0, title: "Stay in the loop.",
                         detail: "Catch board updates, vote in polls and RSVP to events from your community feed.",
-                        size: geometry.size) {
+                        size: geometry.size, columns: columns) {
                         if let event = Self.sample.events.first {
                             IntroductionEvent(club: Self.sample.club, event: event)
                         }
@@ -31,7 +42,7 @@ struct FirstRunIntroduction: View {
                     .tag(0)
                     introduction(1, title: "One pass for every club.",
                         detail: "RSVP to an event and show your member pass at the door. On iPhone, you can keep it in Apple Wallet.",
-                        size: geometry.size) {
+                        size: geometry.size, columns: columns) {
                         if let attendee = Self.sample.members.first(where: { $0.id == Self.sample.myID }) {
                             IntroductionPass(attendee: attendee.name)
                         }
@@ -39,7 +50,7 @@ struct FirstRunIntroduction: View {
                     .tag(1)
                     introduction(2, title: "Meet your club’s alumni.",
                         detail: "Find people who share your interests. Say hello in the community chat or send a private message.",
-                        size: geometry.size) {
+                        size: geometry.size, columns: columns) {
                         if let member = Self.sample.members.first(where: { $0.id == "demo-yasmin" }) {
                             IntroductionConversation(member: member)
                         }
@@ -56,29 +67,28 @@ struct FirstRunIntroduction: View {
                     if page > 0 {
                         Button { move(to: page - 1) } label: {
                             Image(systemName: "chevron.backward").font(.headline)
-                                .frame(minWidth: 44, minHeight: 44)
+                                // The bordered style adds 14, which makes it as tall as the main button.
+                                .frame(minWidth: 42, minHeight: 42)
                         }
                         .buttonStyle(.bordered).buttonBorderShape(.circle)
                         .accessibilityLabel("Back")
                         .accessibilityIdentifier("intro-back")
                     }
                     if page < 2 {
-                        AccountAction("Next", systemImage: "arrow.forward") { move(to: page + 1) }
+                        AccountAction("Next") { move(to: page + 1) }
                             .accessibilityIdentifier("intro-next")
                     } else {
                         AccountAction("Get started", action: onFinish)
                             .accessibilityIdentifier("intro-finish")
                     }
                 }
+                .frame(maxWidth: columns ? 360 : .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: 440)
-            .padding(.horizontal, 24)
+            .frame(maxWidth: column)
+            .padding(.horizontal, AccountLayout.margin)
             .padding(.bottom, 10)
         }
-        .padding(.top, 4)
-        .background(theme.canvas.ignoresSafeArea())
-        .tint(theme.accent)
-        .onChange(of: page) { _, newPage in focusedHeading = newPage }
     }
 
     private func move(to value: Int) {
@@ -86,29 +96,30 @@ struct FirstRunIntroduction: View {
     }
 
     private func introduction<Preview: View>(_ index: Int, title: LocalizedStringKey, detail: LocalizedStringKey,
-                                              size: CGSize, @ViewBuilder preview: () -> Preview) -> some View {
-        let columns = size.width >= 740 && size.width > size.height && !typeSize.isAccessibilitySize
-        let heading = VStack(spacing: 12) {
+                                              size: CGSize, columns: Bool, @ViewBuilder preview: () -> Preview) -> some View {
+        let heading = VStack(alignment: .leading, spacing: 12) {
             Text(title)
                 .font(BrandTypography.fixed(size: titleSize))
-                .tracking(-0.8)
+                .tracking(-0.8).displayLineHeight()
                 .foregroundStyle(theme.ink)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("intro-page-" + String(index))
                 .accessibilityFocused($focusedHeading, equals: index)
             Text(detail).font(.body).foregroundStyle(theme.ink.opacity(0.8))
         }
-        .multilineTextAlignment(.center)
+        .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
 
         return ScrollView {
             Group {
                 if columns {
                     HStack(spacing: 44) {
                         heading.frame(maxWidth: 360)
-                        preview().frame(maxWidth: 440)
+                        // Takes what the heading leaves, so the pair spans the column exactly.
+                        preview().frame(maxWidth: .infinity)
                     }
+                    .frame(maxWidth: 844)
                 } else {
                     VStack(spacing: 26) {
                         if typeSize.isAccessibilitySize { heading }
@@ -119,7 +130,7 @@ struct FirstRunIntroduction: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, columns ? 44 : 24)
+            .padding(.horizontal, AccountLayout.margin)
             .padding(.vertical, 16)
             .frame(minHeight: size.height, alignment: .center)
         }

@@ -18,8 +18,11 @@ final class PilotAuth {
     var accountEmail: String? { session?.email }
 
     var isAlumniAccount: Bool {
-        session.map { !$0.email.hasSuffix("@usc.edu") } ?? false
+        session.map { Self.isAlumniAddress($0.email) } ?? false
     }
+
+    /// The address decides the route. `alumni.usc.edu` is an alum's address too.
+    static func isAlumniAddress(_ email: String) -> Bool { !email.hasSuffix("@usc.edu") }
 
     static func normalizedEmail(_ raw: String) -> String? {
         let email = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -44,6 +47,18 @@ final class PilotAuth {
         let attempt = beginSessionChange()
         let reply = try await request(path: "verify", query: [:], body: ["type": "email", "email": email, "token": code])
         try persist(reply, for: attempt, expectedEmail: email)
+    }
+
+    /// Why a code did not sign someone in, and so whether the digits they typed can still be right.
+    enum CodeProblem { case wrongCode, tooManyAttempts, unreachable, other(String) }
+
+    static func codeProblem(_ error: Error) -> CodeProblem {
+        guard let response = error as? AuthResponseError else {
+            return error is ClubFailure ? .other(error.localizedDescription) : .unreachable
+        }
+        if response.status == 429 { return .tooManyAttempts }
+        if response.code == "otp_expired" { return .wrongCode }
+        return response.status >= 500 ? .unreachable : .other(response.localizedDescription)
     }
 
     func accessToken() async throws -> String {
@@ -193,8 +208,6 @@ final class PilotAuth {
 
         var errorDescription: String? {
             if code == "email_address_not_authorized" { return "The pilot’s email service cannot deliver to this address yet. Contact your club organizer." }
-            // The service answers a mistyped code and an old one the same way.
-            if code == "otp_expired" { return "That code didn’t work. Check the latest email, or send a new code." }
             if status == 429 { return "Too many sign-in attempts. Try again in a moment." }
             if status >= 500 { return "The sign-in service is temporarily unavailable. Try again shortly." }
             return "CampuSync couldn’t verify your sign-in. Try signing in again."

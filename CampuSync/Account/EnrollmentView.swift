@@ -3,30 +3,77 @@ import SwiftUI
 struct EnrollmentView: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var name = ""
     @State private var newClubName = ""
     @State private var creating = false
     @State private var term: GraduationTerm?
-    @State private var year: Int?
+    @State private var yearText = ""
     @State private var standing: ClassStanding?
     @State private var choosingClub = false
     @State private var saving = false
+    /// What the last tap found missing. The reply goes away once it is filled in.
+    @State private var asked: Need?
     @State private var problem: String?
+    @FocusState private var typing: Field?
+    @AccessibilityFocusState private var titleFocused: Bool
+
+    private enum Field { case name, year, club }
+
+    private enum Need: Equatable {
+        case name, shorterName, graduation, yearInRange, pastGraduation, standing, club, clubName, shorterClubName
+
+        var reply: String {
+            switch self {
+            case .name: return "Add your name first."
+            case .shorterName: return "Use a name of up to 100 characters."
+            case .graduation: return "Add your graduation term and year."
+            case .yearInRange:
+                let years = GraduationTerm.validYears
+                return "Enter a year between \(String(years.lowerBound)) and \(String(years.upperBound))."
+            case .pastGraduation:
+                return "Alumni profiles need a graduation that has already passed. Still a student? Sign out and use your @usc.edu email."
+            case .standing: return "Choose your class standing."
+            case .club: return "Choose a club first."
+            case .clubName: return "Name your club first."
+            case .shorterClubName: return "Use a club name of up to 60 characters."
+            }
+        }
+    }
 
     private var availableClubs: [ClubListing] {
         store.catalog.filter { !$0.joined && $0.canJoin }
     }
+
+    private var year: Int? { yearText.count == 4 ? Int(yearText) : nil }
 
     private var memberKind: MemberKind? {
         guard let term, let year, GraduationTerm.validYears.contains(year) else { return nil }
         return term.kind(year: year)
     }
 
-    private var profileIsReady: Bool {
-        guard !name.communityTrimmed.isEmpty, name.communityTrimmed.count <= 100, let memberKind else { return false }
-        if store.isAlumniAccount { return memberKind == .alumni }
-        return memberKind == .alumni || standing != nil
+    private var needsStanding: Bool { memberKind == .student && !store.isAlumniAccount }
+
+    private var profileNeeds: [Need] {
+        var needs: [Need] = []
+        if name.communityTrimmed.isEmpty { needs.append(.name) }
+        if name.communityTrimmed.count > 100 { needs.append(.shorterName) }
+        if let year, !GraduationTerm.validYears.contains(year) { needs.append(.yearInRange) }
+        else if term == nil || year == nil { needs.append(.graduation) }
+        if store.isAlumniAccount, memberKind == .student { needs.append(.pastGraduation) }
+        if needsStanding, standing == nil { needs.append(.standing) }
+        return needs
+    }
+
+    private var clubNeeds: [Need] {
+        if creating {
+            let title = newClubName.communityTrimmed
+            return title.isEmpty ? [.clubName] : title.count > 60 ? [.shorterClubName] : []
+        }
+        return selectedClub == nil ? [.club] : []
     }
 
     private var selectedClub: ClubListing? {
@@ -36,7 +83,7 @@ struct EnrollmentView: View {
     var body: some View {
         NavigationStack {
             profile
-                .navigationTitle(store.isAlumniAccount ? "Your alumni profile" : "Your profile")
+                .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         NonmemberAccountMenu { problem = $0 }.disabled(saving)
@@ -47,133 +94,298 @@ struct EnrollmentView: View {
         }
     }
 
+    // MARK: Profile
+
     private var profile: some View {
-        Form {
-            Section {
-                TextField("Your name", text: $name)
-                    .textContentType(.name).textInputAutocapitalization(.words)
+        page(title: store.completingProfile ? "Finish your profile." : "Introduce yourself.",
+             detail: store.isAlumniAccount ? "This is how organizers and clubmates will see you." : "This is how clubmates will see you.",
+             reply: profileReply) {
+            DirectoryPersonRow(member: draft, portraitDiameter: 54, placeholderName: "Your name")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The row brings 4 pt of its own.
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .animation(changeAnimation, value: draft.effectiveKind())
+                .accessibilityElement(children: .combine)
+                .padding(.top, 20)
+            AccountField(isFocused: typing == .name, onTap: { typing = .name }) {
+                TextField("Your name", text: $name, prompt: prompt("Your name"))
+                    .textContentType(.name).textInputAutocapitalization(.words).autocorrectionDisabled()
+                    .submitLabel(.done).focused($typing, equals: .name)
                     .accessibilityIdentifier("onboarding-name")
-            } header: { Text("Name") } footer: {
-                Text(store.isAlumniAccount ? "Club organizers see your name when you request to join." : "This is how other club members will see you.")
-            }.listRowBackground(theme.surface)
-            Section {
-                Picker("Graduation term", selection: $term) {
-                    Text("Choose term").tag(nil as GraduationTerm?)
-                    ForEach(GraduationTerm.allCases, id: \.self) { value in Text(value.title).tag(Optional(value)) }
-                }
-                .accessibilityIdentifier("graduation-term-picker")
-                LabeledContent("Graduation year") {
-                    TextField("YYYY", value: $year, format: .number.grouping(.never))
-                        .keyboardType(.numberPad).multilineTextAlignment(.trailing)
+            }
+            .id(Field.name)
+            .padding(.top, 20)
+            Text(store.isAlumniAccount ? "When did you graduate?" : "When do you graduate?")
+                .font(BrandTypography.title3).foregroundStyle(theme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 26).padding(.bottom, 10)
+            let pair = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            pair {
+                AccountMenuField(prompt: "Term", label: "Graduation term", selection: $term,
+                                 options: GraduationTerm.allCases, title: \.title)
+                    .accessibilityIdentifier("graduation-term-picker")
+                AccountField(isFocused: typing == .year, onTap: { typing = .year }) {
+                    TextField("Graduation year", text: $yearText, prompt: prompt("Year"))
+                        .keyboardType(AccountLayout.digitKeyboard).focused($typing, equals: .year)
                         .accessibilityLabel("Graduation year").accessibilityIdentifier("graduation-year-input")
                 }
-                if memberKind == .student && !store.isAlumniAccount {
-                    Picker("Class standing", selection: $standing) {
-                        Text("Choose standing").tag(nil as ClassStanding?)
-                        ForEach(ClassStanding.allCases, id: \.self) { value in Text(value.title).tag(Optional(value)) }
-                    }.accessibilityIdentifier("standing-picker")
-                }
-            } header: { Text("Graduation") } footer: {
-                if let year, !GraduationTerm.validYears.contains(year) {
-                    Text("Enter a year between \(GraduationTerm.validYears.lowerBound.formatted(.number.grouping(.never))) and \(GraduationTerm.validYears.upperBound.formatted(.number.grouping(.never))).")
-                } else if store.isAlumniAccount {
-                    Text("Choose a graduation term that has already ended. You can then request to join your former club.")
-                } else if let memberKind {
-                    Text(memberKind == .student ? "You’ll appear in the student directory." : "You’ll appear in the alumni directory.")
-                } else {
-                    Text("Your graduation term determines whether you appear as a student or an alum.")
-                }
-            }.listRowBackground(theme.surface)
-            Section {
-                AccountAction(profileActionTitle, systemImage: store.completingProfile ? nil : "arrow.right") {
-                    if store.completingProfile || store.isAlumniAccount {
-                        submit()
-                    } else {
-                        problem = nil
-                        if memberKind != .student { creating = false }
-                        else if availableClubs.isEmpty { creating = true }
-                        choosingClub = true
-                    }
-                }
-                .disabled(!profileIsReady || saving)
-                .accessibilityIdentifier("onboarding-continue")
-                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                .id(Field.year)
             }
-            status
+            if needsStanding {
+                AccountMenuField(prompt: "Class standing", label: "Class standing", selection: $standing,
+                                 options: ClassStanding.allCases, title: \.title)
+                    .accessibilityIdentifier("standing-picker")
+                    .id(Part.standing)
+                    .padding(.top, 10)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+            }
+        } action: {
+            AccountAction(profileActionTitle, busyTitle: saving ? "Saving…" : nil, action: finishProfile)
+                .accessibilityIdentifier("onboarding-continue")
         }
-        .scrollDismissesKeyboard(.interactively)
-        .brandListBackground().disabled(saving)
+        .animation(changeAnimation, value: needsStanding)
+        .onChange(of: yearText) { _, text in
+            let digits = String(text.compactMap(\.wholeNumberValue).map(String.init).joined().prefix(4))
+            if digits != text { yearText = digits }
+        }
+    }
+
+    private var draft: Member {
+        var member = store.completingProfile ? store.me : Member(id: "draft", name: "", kind: .student)
+        member.name = name.communityTrimmed
+        member.graduationTerm = memberKind == nil ? nil : term
+        member.graduationYear = memberKind == nil ? nil : year
+        member.classStanding = standing
+        return member
     }
 
     private var profileActionTitle: String {
         if store.completingProfile { return "Save profile" }
-        return store.isAlumniAccount ? "Save alumni profile" : "Choose your first club"
+        return store.isAlumniAccount ? "Find your clubs" : "Pick your first club"
     }
+
+    private var profileReply: AccountMessage? {
+        if let problem { return .problem(problem) }
+        let needs = profileNeeds
+        // These two can't be fixed by filling in more, so they don't wait for a tap.
+        let shown = needs.first { $0 == asked } ?? needs.first { $0 == .yearInRange || $0 == .pastGraduation }
+        return shown.map { .problem($0.reply) }
+    }
+
+    private func finishProfile() {
+        problem = nil
+        if let need = profileNeeds.first {
+            asked = need
+            switch need {
+            case .name, .shorterName: typing = .name
+            case .yearInRange: typing = .year
+            case .graduation: typing = term != nil ? .year : nil
+            default: typing = nil
+            }
+            return
+        }
+        asked = nil
+        typing = nil
+        if store.completingProfile || store.isAlumniAccount {
+            submit()
+        } else {
+            if memberKind != .student { creating = false }
+            else if availableClubs.isEmpty { creating = true }
+            choosingClub = true
+        }
+    }
+
+    // MARK: First club
 
     private var clubSelection: some View {
-        Form {
-            Section {
+        page(title: "Pick your first club", detail: "Members of the club you join can see your profile.", reply: clubReply) {
+            VStack(spacing: 10) {
                 ForEach(availableClubs) { entry in
+                    let chosen = !creating && entry.id == selectedClub?.id
                     Button {
                         store.enrollmentClubID = entry.id
-                        creating = false
+                        withAnimation(changeAnimation) { creating = false }
+                        typing = nil
                     } label: {
-                        HStack(spacing: 12) {
+                        clubCard(name: entry.club.name, detail: entry.club.fullName, chosen: chosen) {
                             CommunityMark(logoData: entry.club.logoData, side: 42)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(entry.club.name).font(.headline).foregroundStyle(.primary)
-                                if entry.club.fullName != entry.club.name {
-                                    Text(entry.club.fullName).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            if !creating, entry.id == selectedClub?.id {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.accent).accessibilityHidden(true)
-                            }
-                        }.padding(.vertical, 3)
+                        }
                     }
-                    .accessibilityAddTraits(!creating && entry.id == selectedClub?.id ? .isSelected : [])
+                    .buttonStyle(.plain)
+                    .background(theme.surface, in: clubShape)
+                    .overlay { choiceStroke(chosen) }
+                    .accessibilityAddTraits(chosen ? .isSelected : [])
                 }
-            } footer: {
-                if availableClubs.isEmpty && memberKind != .student {
+                if memberKind == .student { newClub }
+                else if availableClubs.isEmpty {
                     Text("There are no clubs accepting new members. Check back when admissions reopen.")
-                } else {
-                    Text("Your profile will be visible to the members of the club you join.")
+                        .foregroundStyle(theme.supportingInk(contrast))
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .listRowBackground(theme.surface)
-            if memberKind == .student {
-                Section {
-                    if creating {
-                        TextField("Club name", text: $newClubName).textInputAutocapitalization(.words)
-                    } else {
-                        Button("Create a club", systemImage: "plus") { creating = true }
-                    }
-                }.listRowBackground(theme.surface)
+            .padding(.top, 20)
+        } action: {
+            AccountAction(creating ? "Create club" : selectedClub.map { "Join " + $0.club.name } ?? "Join club",
+                          busyTitle: saving ? "Saving…" : nil) {
+                problem = nil
+                asked = clubNeeds.first
+                if asked == .clubName || asked == .shorterClubName { typing = .club }
+                if asked == nil { submit() }
             }
-            Section {
-                AccountAction(creating ? "Create club" : selectedClub.map { "Join " + $0.club.name } ?? "Join club") { submit() }
-                    .disabled(saving || (creating ? newClubName.communityTrimmed.isEmpty || newClubName.communityTrimmed.count > 60 : selectedClub == nil))
-                    .accessibilityIdentifier("onboarding-join")
-                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            }
-            status
+            .accessibilityIdentifier("onboarding-join")
         }
-        .brandListBackground().disabled(saving)
-        .navigationTitle("Your first club")
+        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(saving)
+        .onDisappear { asked = nil; problem = nil }
     }
 
-    @ViewBuilder private var status: some View {
-        if saving { Section { ProgressView("Saving your profile…") }.listRowBackground(theme.surface) }
-        if let problem { Section { Text(problem).foregroundStyle(.primary).accessibilityLabel("Profile error. " + problem) }.listRowBackground(theme.surface) }
+    private var clubShape: RoundedRectangle { RoundedRectangle(cornerRadius: 22, style: .continuous) }
+
+    private var newClub: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(changeAnimation) { creating = true }
+                typing = .club
+            } label: {
+                clubCard(name: "Start a new club", detail: "", chosen: creating) {
+                    Image(systemName: "plus").font(.title3.weight(.semibold)).foregroundStyle(theme.accent)
+                        .frame(width: 42, height: 42)
+                        .background(theme.wash, in: Circle())
+                        .accessibilityHidden(true)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(creating ? .isSelected : [])
+            if creating {
+                AccountField(isFocused: typing == .club, onTap: { typing = .club }) {
+                    TextField("Club name", text: $newClubName, prompt: prompt("Club name"))
+                        .textInputAutocapitalization(.words).submitLabel(.done)
+                        .focused($typing, equals: .club)
+                }
+                .id(Field.club)
+                .padding([.horizontal, .bottom], 16)
+                .transition(.opacity)
+            }
+        }
+        .background(theme.surface, in: clubShape)
+        .overlay { choiceStroke(creating) }
     }
+
+    private func clubCard<Mark: View>(name: String, detail: String, chosen: Bool, @ViewBuilder mark: () -> Mark) -> some View {
+        HStack(spacing: 12) {
+            mark()
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).font(.headline).foregroundStyle(theme.ink)
+                if !detail.isEmpty, detail != name {
+                    Text(detail).font(.subheadline).foregroundStyle(theme.supportingInk(contrast))
+                }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+            if chosen {
+                Image(systemName: "checkmark.circle.fill").font(.title3).foregroundStyle(theme.accent).accessibilityHidden(true)
+            }
+        }
+        .padding(16)
+        .contentShape(Rectangle())
+    }
+
+    private func choiceStroke(_ chosen: Bool) -> some View {
+        clubShape.strokeBorder(chosen ? theme.accent : contrast == .increased ? theme.restingStroke(contrast) : .clear,
+                               lineWidth: chosen ? 2 : 1)
+            .allowsHitTesting(false)
+    }
+
+    private var clubReply: AccountMessage? {
+        if let problem { return .problem(problem) }
+        return clubNeeds.first { $0 == asked }.map { .problem($0.reply) }
+    }
+
+    // MARK: Shared page
+
+    /// A leading column with its main button above the keyboard, or at its end when the text is very large.
+    private func page<Content: View, Action: View>(title: String, detail: String, reply: AccountMessage?,
+                                                   @ViewBuilder content: () -> Content,
+                                                   @ViewBuilder action: () -> Action) -> some View {
+        let content = content()
+        let button = action()
+        let scrollsButton = typeSize.isAccessibilitySize
+        return ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title)
+                        .font(BrandTypography.largeTitle).tracking(-0.6).foregroundStyle(theme.ink)
+                        .accessibilityAddTraits(.isHeader).accessibilityFocused($titleFocused)
+                    Text(detail).foregroundStyle(theme.supportingInk(contrast)).padding(.top, 8)
+                    content
+                    AccountReply(message: reply).padding(.top, 10).id(Part.reply)
+                        .animation(AccountReply.animation(reduceMotion: reduceMotion), value: reply)
+                    if scrollsButton { button.padding(.top, 20) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: AccountLayout.columnWidth - 2 * AccountLayout.margin, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, AccountLayout.margin).padding(.top, 10).padding(.bottom, 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !scrollsButton {
+                    button
+                        .frame(maxWidth: AccountLayout.columnWidth - 2 * AccountLayout.margin)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, AccountLayout.margin)
+                        .padding(.top, 8).padding(.bottom, typing == nil ? 12 : 4)
+                        .background(theme.canvas)
+                }
+            }
+            .onChange(of: reply) { _, reply in
+                if reply != nil { reveal(Part.reply, in: scroll) }
+            }
+            .onChange(of: typing) { _, field in
+                if let field, reply == nil { reveal(field, in: scroll) }
+            }
+            .onChange(of: needsStanding) { _, needed in
+                if needed { reveal(Part.standing, in: scroll) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                withAnimation(changeAnimation) {
+                    if reply != nil { scroll.scrollTo(Part.reply) }
+                    else if let typing { scroll.scrollTo(typing) }
+                }
+            }
+        }
+        .background(theme.canvas.ignoresSafeArea())
+        .allowsHitTesting(!saving)
+        .task {
+            try? await Task.sleep(for: .seconds(0.6))
+            titleFocused = true
+        }
+    }
+
+    private enum Part { case standing, reply }
+
+    /// Lets a layout change settle first. A keyboard that arrives later scrolls again.
+    private func reveal<Target: Hashable & Sendable>(_ target: Target, in scroll: ScrollViewProxy) {
+        Task {
+            try? await Task.sleep(for: .seconds(0.4))
+            withAnimation(changeAnimation) { scroll.scrollTo(target) }
+        }
+    }
+
+    private func prompt(_ text: String) -> Text { Text(text).foregroundStyle(theme.placeholderInk(contrast)) }
+
+    private var changeAnimation: Animation { reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.15) }
+
+    // MARK: Saving
 
     private func prepare() {
         if store.completingProfile, name.isEmpty {
             name = store.me.name
             term = store.me.graduationTerm
-            year = store.me.graduationYear
+            yearText = store.me.graduationYear.map(String.init) ?? ""
             standing = store.me.classStanding
         }
         if !store.isAlumniAccount, !store.completingProfile, selectedClub == nil {
@@ -183,9 +395,10 @@ struct EnrollmentView: View {
     }
 
     private func submit() {
-        guard !saving, profileIsReady, let term, let year else { return }
+        guard !saving, profileNeeds.isEmpty, let term, let year else { return }
         saving = true
         problem = nil
+        typing = nil
         let name = name.communityTrimmed
         let standing = memberKind == .student ? standing : nil
         Task {
