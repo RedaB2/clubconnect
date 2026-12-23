@@ -92,3 +92,71 @@ Deno.test("APNs provider signs a verifiable ES256 JWT with Apple key and team id
     ),
   );
 });
+
+Deno.test("worker drains the queue and stops claiming when outcomes cannot be recorded", async () => {
+  const pair = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"],
+  );
+  Deno.env.set(
+    "APNS_PRIVATE_KEY",
+    Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey))
+      .toString("base64"),
+  );
+  Deno.env.set("APNS_KEY_ID", "key");
+  Deno.env.set("APNS_TEAM_ID", "team");
+  Deno.env.set("APNS_TOPIC", "bundle");
+  Deno.env.set("ANNOUNCEMENT_WORKER_SECRET", "secret");
+  Deno.env.set("SUPABASE_URL", "https://db.invalid");
+  Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "service");
+  const original = globalThis.fetch;
+  // Fails one job's acknowledgement the given number of times.
+  const run = async (failures: number) => {
+    let next = 1;
+    let sent = 0;
+    const finished: number[] = [];
+    globalThis.fetch = (input, options) => {
+      const url = String(input);
+      if (url.endsWith("take_announcement_pushes")) {
+        const size = Math.min(10, 26 - next);
+        const jobs = Array.from(
+          { length: size },
+          () => ({ ...sample, id: next++ }),
+        );
+        return Promise.resolve(Response.json(jobs));
+      }
+      if (url.endsWith("finish_announcement_push")) {
+        const { delivery } = JSON.parse(String(options?.body));
+        if (delivery === 3 && failures-- > 0) {
+          return Promise.resolve(new Response(null, { status: 500 }));
+        }
+        finished.push(delivery);
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      sent++;
+      return Promise.resolve(new Response(null));
+    };
+    const response = await handler(
+      new Request("https://example.invalid", {
+        method: "POST",
+        headers: { authorization: "Bearer secret" },
+      }),
+    );
+    return { status: response.status, sent, finished: finished.length };
+  };
+  try {
+    const recovered = await run(1);
+    assert(
+      recovered.status === 200 && recovered.sent === 25 &&
+        recovered.finished === 25,
+    );
+    const interrupted = await run(2);
+    assert(
+      interrupted.status === 503 && interrupted.sent === 10 &&
+        interrupted.finished === 9,
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});

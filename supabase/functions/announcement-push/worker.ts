@@ -138,6 +138,26 @@ async function rpc(name: string, body: unknown) {
   return response;
 }
 
+async function finish(job: Job, outcome: Outcome): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await rpc("finish_announcement_push", {
+        delivery: job.id,
+        claim: job.lease,
+        outcome,
+      });
+      return true;
+    } catch (error) {
+      console.warn(
+        "Could not record delivery",
+        job.id,
+        error instanceof Error ? error.message : "unknown error",
+      );
+    }
+  }
+  return false;
+}
+
 export async function handler(req: Request) {
   if (req.method !== "POST") return new Response(null, { status: 405 });
   const secret = Deno.env.get("ANNOUNCEMENT_WORKER_SECRET");
@@ -152,21 +172,28 @@ export async function handler(req: Request) {
   try {
     const topic = required("APNS_TOPIC");
     const token = await providerJWT();
-    const jobs: Job[] = await (await rpc("take_announcement_pushes", {}))
-      .json();
-    for (let i = 0; i < jobs.length; i += 10) {
-      await Promise.all(
-        jobs.slice(i, i + 10).map(async (job) => {
-          const outcome = await deliver(job, token, topic).catch(() => "retry");
-          await rpc("finish_announcement_push", {
-            delivery: job.id,
-            claim: job.lease,
-            outcome,
-          });
-        }),
+    const deadline = Date.now() + 50_000;
+    let processed = 0;
+    // Each claim is one batch, sent at once. Anything unclaimed waits for the next run.
+    while (Date.now() < deadline) {
+      const jobs: Job[] = await (await rpc("take_announcement_pushes", {}))
+        .json();
+      if (jobs.length === 0) break;
+      const recorded = await Promise.all(
+        jobs.map(async (job) =>
+          finish(
+            job,
+            await deliver(job, token, topic).catch((): Outcome => "retry"),
+          )
+        ),
       );
+      processed += jobs.length;
+      // Without a recorded outcome a sent alert may repeat, so stop claiming more.
+      if (recorded.includes(false)) {
+        throw new Error("Delivery outcomes could not be recorded");
+      }
     }
-    return Response.json({ processed: jobs.length });
+    return Response.json({ processed });
   } catch (error) {
     console.error(
       "Announcement worker failed",

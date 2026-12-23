@@ -73,5 +73,16 @@ begin
     denied := false;
     begin perform public.check_in(event_b,'UPDATE-APP',club_b); exception when raise_exception then denied:=true; end;
     assert denied, 'Retired event tickets cannot admit members';
+    reset role;
+    update club_private.events set "startsAt"=now()-interval '4 hours',"endsAt"=now()-interval '2 hours' where id=event_a;
+    set local role authenticated;
+    assert public.event_member_status(club_a,event_a,pass_code,false)->>'status'='alreadyCheckedIn',
+        'Organizers can finish attendance after the scheduled end';
+    reset role;
+    update club_private.events set "startsAt"=now()-interval '3 days',"endsAt"=now()-interval '25 hours' where id=event_a;
+    set local role authenticated;
+    denied := false;
+    begin perform public.event_member_status(club_a,event_a,pass_code,false); exception when raise_exception then denied:=true; end;
+    assert denied, 'Check-in closes a day after the event';
 end $test$;
 rollback;

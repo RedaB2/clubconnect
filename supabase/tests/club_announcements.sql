@@ -86,6 +86,25 @@ begin
     set local role service_role;
     assert public.take_announcement_pushes()='[]'::jsonb,'Lost membership blocks pending deliveries';
     reset role;
+    set local role authenticated;
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',member,'session_id',sid,'role','authenticated')::text,true);
+    perform public.set_announcement_push(c,true);
+    for i in 1..11 loop
+        perform public.update_push_device(gen_random_uuid(),lpad(to_hex(i),64,'0'),true);
+    end loop;
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',leader,'role','authenticated')::text,true);
+    perform public.publish_announcement(c,gen_random_uuid(),'Many devices','Twelve deliveries');
+    reset role;
+    set local role service_role;
+    assert jsonb_array_length(public.take_announcement_pushes())=10,'A claim holds one batch';
+    reset role;
+    set local role authenticated;
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',member,'session_id',sid,'role','authenticated')::text,true);
+    perform public.set_announcement_push(c,false);
+    reset role;
+    set local role service_role;
+    assert public.take_announcement_pushes()='[]'::jsonb,'Muting during a run stops the batches that follow';
+    reset role;
     delete from auth.sessions where id=sid;
     assert not exists(select from club_private.push_devices where installation=install),'Session revocation removes the device';
 end $test$;

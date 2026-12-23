@@ -88,6 +88,11 @@ begin
     end;
 
     perform public.save_profile(profile_data, club);
+    begin
+        perform public.save_profile(profile_data || '{"photoData":"not a photo!"}', club);
+        assert false, 'Unreadable photo data would hide the whole roster';
+    exception when check_violation then null;
+    end;
     state := public.set_rsvp(first_event, true, club);
     ticket := state->'tickets'->0;
     ticket_code := public.my_member_pass()->>'code';
