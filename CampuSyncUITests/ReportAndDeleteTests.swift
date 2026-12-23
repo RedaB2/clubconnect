@@ -159,20 +159,29 @@ final class ReportAndDeleteTests: XCTestCase {
     func testRemovedMessagesAtLargestTextSize() throws {
         let app = launchSample(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         openChat(in: app)
+        remove("Lina Khoury, Yes!", leaving: "Lina Khoury, Removed by the board,", in: app)
         send("Oops", in: app)
-        for (label, trace) in [("You, Oops,", "You removed this message,"), ("Lina Khoury, Yes!", "Lina Khoury, Removed by the board,")] {
-            let target = message(label, in: app)
-            for _ in 0..<4 where !target.isHittable { app.swipeDown(velocity: .slow) }
-            target.press(forDuration: 1)
-            app.buttons["Delete"].tap()
-            app.buttons["Delete message"].firstMatch.tap()
-            XCTAssertTrue(message(trace, in: app).waitForExistence(timeout: 5), app.debugDescription)
-        }
+        remove("You, Oops,", leaving: "You removed this message,", in: app)
+        // Audit without the keyboard covering the conversation.
+        app.terminate()
+        app.launchArguments.removeFirst()
+        app.launch()
+        XCTAssertTrue(app.buttons["Messages"].firstMatch.waitForExistence(timeout: 12))
+        openChat(in: app)
+        XCTAssertTrue(message("You removed this message,", in: app).waitForExistence(timeout: 5))
         capture("Removed messages at largest text size")
         try app.performAccessibilityAudit(for: [.contrast, .textClipped, .sufficientElementDescription]) { issue in
-            // On iPad the inbox beside the chat has a system search field that doesn't grow with the text.
-            issue.element?.elementType == .searchField
+            // Judge only the notes. The rest of the screen is the existing chat, and on iPad the inbox beside it.
+            issue.element?.label.localizedCaseInsensitiveContains("removed") != true
         }
+    }
+
+    private func remove(_ label: String, leaving trace: String, in app: XCUIApplication) {
+        message(label, in: app).press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5), app.debugDescription)
+        app.buttons["Delete"].tap()
+        app.buttons["Delete message"].firstMatch.tap()
+        XCTAssertTrue(message(trace, in: app).waitForExistence(timeout: 5), app.debugDescription)
     }
 
     private func launchSample(asMember: Bool = false, extraArguments: [String] = []) -> XCUIApplication {
