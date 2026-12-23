@@ -128,7 +128,9 @@ final class LoopbackService: @unchecked Sendable {
 extension XCUIApplication {
     @MainActor func signIn(to service: LoopbackService) {
         launchEnvironment["CAMPUSYNC_LOCAL_API_URL"] = service.url
-        launchArguments = ["-CampuSyncFreshDemo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        // Start in the same club, whichever one an earlier test left open.
+        let settings = ["-campusync.active-club", "menasa", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        launchArguments = ["-CampuSyncFreshDemo"] + settings
         launch()
         let returning = buttons["returning-sign-in"]
         XCTAssertTrue(returning.waitForExistence(timeout: 12))
@@ -144,6 +146,6 @@ extension XCUIApplication {
         code.typeText("123456")
         buttons["Verify email"].tap()
         XCTAssertTrue(buttons["home-member-pass"].firstMatch.waitForExistence(timeout: 12), debugDescription)
-        launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        launchArguments = settings
     }
 }
