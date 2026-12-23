@@ -29,11 +29,11 @@ struct FirstRunIntroduction: View {
                         }
                     }
                     .tag(0)
-                    introduction(1, title: "Keep your ticket handy.",
-                        detail: "RSVP to get your ticket and show it at the door. On iPhone, you can keep the pass in Apple Wallet.",
+                    introduction(1, title: "One pass for every club.",
+                        detail: "RSVP to an event and show your member pass at the door. On iPhone, you can keep it in Apple Wallet.",
                         size: geometry.size) {
-                        if let event = Self.sample.events.first, let attendee = Self.sample.members.first(where: { $0.id == Self.sample.myID }) {
-                            IntroductionTicket(club: Self.sample.club, event: event, attendee: attendee.name)
+                        if let attendee = Self.sample.members.first(where: { $0.id == Self.sample.myID }) {
+                            IntroductionPass(attendee: attendee.name)
                         }
                     }
                     .tag(1)
@@ -192,27 +192,25 @@ private struct IntroductionEvent: View {
     }
 }
 
-private struct IntroductionTicket: View {
+private struct IntroductionPass: View {
     @Environment(\.brandTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
-    let club: Club
-    let event: ClubEvent
     let attendee: String
 
     // This encodes a plain sample description and cannot be used for admission.
-    private static let code = TicketBarcode.image(payload: "CampuSync sample ticket")
+    private static let code = MemberBarcode.image(payload: "CampuSync illustrated pass")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text(club.name).font(.headline)
+                    Text("CampuSync").font(.headline)
                     Spacer()
-                    Label("Sample ticket", systemImage: "ticket").font(.subheadline)
+                    Label("Sample pass", systemImage: "person.crop.rectangle").font(.subheadline)
                 }
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(club.name).font(.headline)
-                    Label("Sample ticket", systemImage: "ticket").font(.subheadline)
+                    Text("CampuSync").font(.headline)
+                    Label("Sample pass", systemImage: "person.crop.rectangle").font(.subheadline)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -221,11 +219,8 @@ private struct IntroductionTicket: View {
             .background(theme.accent)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(event.title).font(BrandTypography.title)
-                    .foregroundStyle(theme.ink)
-                Text(event.startsAt.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().hour().minute()))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(theme.ink)
-                Text(event.location).font(.subheadline).foregroundStyle(theme.ink.opacity(0.76))
+                Text(attendee).font(BrandTypography.title).foregroundStyle(theme.ink)
+                Text("Member pass").font(.subheadline.weight(.medium)).foregroundStyle(theme.ink)
             }
             .padding(20)
 
@@ -251,9 +246,9 @@ private struct IntroductionTicket: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Going", systemImage: "checkmark.circle.fill")
+                    Label("Event check-in", systemImage: "qrcode.viewfinder")
                         .font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
-                    Text(attendee).font(.headline).foregroundStyle(theme.ink)
+                    Text("Show your code at the door").font(.headline).foregroundStyle(theme.ink)
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 13)

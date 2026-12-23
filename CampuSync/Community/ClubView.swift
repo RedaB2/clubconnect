@@ -181,7 +181,7 @@ struct ClubView: View {
                         Text(count == 1 ? "1 membership request" : "\(count) membership requests")
                             .font(.subheadline.weight(.medium)).foregroundStyle(theme.accent)
                     } else {
-                        Text(entry.isOwner == true ? "Owner" : entry.isAdmin ? "Admin" : "Member").font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
+                        Text(entry.role.title).font(.subheadline).foregroundStyle(theme.ink.opacity(0.74))
                     }
                 }
                 else if let status {
@@ -274,6 +274,12 @@ private struct CurrentClubView: View {
         let upcoming = store.upcomingEvents(at: now)
         return List {
             Section { ClubIdentity(club: store.club) }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+            Section {
+                NavigationLink {
+                    AnnouncementBoard(club: store.club).brandScope(store.club)
+                } label: { Label("Announcements", systemImage: "megaphone") }
+                .accessibilityIdentifier("club-announcements")
+            }.listRowBackground(theme.surface)
             Section("Upcoming events") {
                 if upcoming.isEmpty {
                     Text("No upcoming events")
@@ -320,7 +326,7 @@ private struct CurrentClubView: View {
                     Text("Member view hides the organizer tools for this club. You can switch back here.")
                 }.listRowBackground(theme.surface)
             }
-            if !store.hasOrganizerRole && (store.isClubOwner || store.catalog.first(where: { $0.id == store.club.id })?.incomingOwnership == true) {
+            if !store.hasOrganizerRole {
                 Section("Your role") {
                     Button("Club leadership") { leadership = true }
                 }.listRowBackground(theme.surface)
@@ -425,7 +431,7 @@ private struct ClubIdentity: View {
             .frame(width: 190, height: 120)
             .accessibilityHidden(true)
         }
-        .background(club.brandColor.opacity(0.12))
+        .background(theme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 19))
     }
 }
@@ -492,9 +498,11 @@ private struct ClubEditor: View {
                 } header: { Text("Admissions") } footer: {
                     Text("Closing admissions pauses new joins and alumni requests. You can still review requests already submitted.")
                 }.listRowBackground(theme.surface)
-                Section("Club palette") {
+                Section {
                     palettePicker("Primary color", hex: draft.accentHex, color: draft.brandColor) { draft.accentHex = $0 }
                     palettePicker("Secondary color", hex: draft.effectiveSecondaryHex, color: draft.secondaryBrandColor) { draft.secondaryHex = $0 }
+                } header: { Text("Club accents") } footer: {
+                    Text("The primary color highlights controls and links. The secondary color highlights dates and club artwork.")
                 }.listRowBackground(theme.surface)
                 Section("About the club") {
                     TextField("Describe your club", text: $draft.about, axis: .vertical)

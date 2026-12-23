@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct CampuSyncApp: App {
+    @UIApplicationDelegateAdaptor(AnnouncementAppDelegate.self) private var announcementDelegate
     @State private var store = ClubStore()
 
     init() {
@@ -116,7 +117,7 @@ private struct AppRoot: View {
             }
         case .enrollment: EnrollmentView()
         case .alumniClubs: AlumniMembershipView(showingInvitation: alumniRequestTarget != nil)
-        case .community: tabs.id(store.isPreview)
+        case .community: tabs.brandScope(store.club).id(store.isPreview)
         case .reconnect:
             ContentUnavailableView {
                 Label("Couldn’t load your club", systemImage: "wifi.exclamationmark")
@@ -265,6 +266,7 @@ private struct AppRoot: View {
             Text("Your CampuSync profile and registrations have been deleted.")
         }
         .clubLeadershipPrompts()
+        .announcementPushHandling()
     }
 
     @ViewBuilder private var tabs: some View {
@@ -273,7 +275,7 @@ private struct AppRoot: View {
                 Tab("Events", systemImage: "calendar", value: .events) { clubEvents }
                 Tab("People", systemImage: "person.2", value: .people) { clubPeople }
                 Tab("Clubs", systemImage: "building.columns", value: .club) { campusClubs }
-                Tab("Messages", systemImage: "bubble.left.and.bubble.right", value: .messages) { clubMessages }
+                Tab("Messages", systemImage: "bubble.left.and.bubble.right", value: .messages) { MessagesView() }
                 Tab("Profile", systemImage: "person.crop.circle", value: .profile) { MyProfileView() }
             }.tabViewStyle(.sidebarAdaptable)
         } else {
@@ -281,7 +283,7 @@ private struct AppRoot: View {
                 clubEvents.tabItem { Label("Events", systemImage: "calendar") }.tag(Destination.events)
                 clubPeople.tabItem { Label("People", systemImage: "person.2") }.tag(Destination.people)
                 campusClubs.tabItem { Label("Clubs", systemImage: "building.columns") }.tag(Destination.club)
-                clubMessages.tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }.tag(Destination.messages)
+                MessagesView().tabItem { Label("Messages", systemImage: "bubble.left.and.bubble.right") }.tag(Destination.messages)
                 MyProfileView().tabItem { Label("Profile", systemImage: "person.crop.circle") }.tag(Destination.profile)
             }
         }
@@ -289,7 +291,6 @@ private struct AppRoot: View {
 
     private var clubEvents: some View { EventsView().brandScope(store.club).id(store.club.id).id(eventsListID) }
     private var clubPeople: some View { PeopleView().brandScope(store.club).id(store.club.id) }
-    private var clubMessages: some View { MessagesView().brandScope(store.club).id(store.club.id) }
     private var campusClubs: some View {
         ClubView(invitedClub: $linkedClubID) {
             eventsListID = UUID()

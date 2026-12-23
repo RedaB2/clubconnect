@@ -4,6 +4,7 @@ struct MyProfileView: View {
     @Environment(\.brandTheme) private var theme
     @Environment(ClubStore.self) private var store
     @State private var editing = false
+    @State private var showingMemberPass = false
     @State private var redeeming = false
     @State private var confirmingDeletion = false
     @State private var managingOwnership = false
@@ -50,12 +51,17 @@ struct MyProfileView: View {
             }
             .navigationTitle("Profile")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Member pass", systemImage: "qrcode") { showingMemberPass = true }
+                        .accessibilityIdentifier("show-member-pass")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Edit") { editing = true }
                         .accessibilityLabel("Edit profile")
                 }
             }
             .disabled(busy)
+            .sheet(isPresented: $showingMemberPass) { MemberPassView() }
             .sheet(isPresented: $editing) { ProfileEditor(member: store.me) }
             .sheet(isPresented: $managingOwnership) { OwnedClubsBeforeDeletion() }
             .sheet(isPresented: $redeeming) { OrganizerInvitationView() }
@@ -166,6 +172,11 @@ struct MemberProfile<Footer: View>: View {
                             .font(BrandTypography.largeTitle)
                             .foregroundStyle(theme.ink)
                             .accessibilityAddTraits(.isHeader)
+                        ForEach(member.boardTitles, id: \.self) { club in
+                            Label("E-board · " + club, systemImage: "person.2.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(theme.accent)
+                        }
                         Text(member.effectiveKind()?.communityTitle ?? "Graduation term needed")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(theme.ink.opacity(0.76))

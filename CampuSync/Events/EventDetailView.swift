@@ -29,7 +29,9 @@ struct EventDetailView: View {
                         if store.isAdmin && event.canceledAt == nil {
                             ToolbarItem(placement: .primaryAction) {
                                 Menu {
-                                    Button { sheet = .checkIn } label: { Label("Check in members", systemImage: "qrcode.viewfinder") }
+                                    if event.endsAt > .now {
+                                        Button { sheet = .checkIn } label: { Label("Check in members", systemImage: "qrcode.viewfinder") }
+                                    }
                                     Button { sheet = .edit } label: { Label("Edit event", systemImage: "pencil") }
                                     if event.endsAt > .now {
                                         Button("Cancel event", systemImage: "calendar.badge.minus", role: .destructive) {
@@ -51,7 +53,7 @@ struct EventDetailView: View {
                         }
                         Button("Keep event", role: .cancel) {}
                     } message: {
-                        Text("Members will see the cancellation. Existing tickets will no longer admit attendees.")
+                        Text("Members will see the cancellation. Check-in will close for this event.")
                     }
                     .onChange(of: event.canceledAt) { _, canceled in
                         if canceled != nil, sheet != .ticket { sheet = nil }
@@ -168,7 +170,7 @@ struct EventDetailView: View {
         Group {
             if hasTicket(for: event) {
                 Button { sheet = .ticket } label: {
-                    Label("View ticket", systemImage: "ticket")
+                    Label("View RSVP", systemImage: "calendar.badge.checkmark")
                         .foregroundStyle(ticketLabelColor).frame(maxWidth: .infinity)
                 }
             } else {

@@ -1,6 +1,6 @@
 project_id = "campusync"
 
-[functions.event-pass]
+[functions.member-pass]
 verify_jwt = false
 
 [auth]
@@ -27,3 +27,7 @@ content_path = "./supabase/templates/sign-in.html"
 [auth.email.template.magic_link]
 subject = "Your CampuSync sign-in link and code"
 content_path = "./supabase/templates/sign-in.html"
+
+# Scheduler supplies a dedicated shared secret checked by the function.
+[functions.announcement-push]
+verify_jwt = false

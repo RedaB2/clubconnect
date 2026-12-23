@@ -7,10 +7,12 @@ struct ClubListing: Identifiable, Codable, Hashable {
     var canJoin: Bool
     var pendingRequestCount: Int? = nil
     var isOwner: Bool?
+    var isEBoard: Bool? = nil
     var incomingOwnership: Bool?
     var outgoingOwnership: Bool?
     var needsSuccession: Bool?
     var id: String { club.id }
+    var role: ClubRole { isOwner == true ? .owner : isAdmin ? .admin : isEBoard == true ? .eBoard : .member }
 }
 
 struct SampleClubs: Codable {
@@ -30,7 +32,7 @@ struct SampleClubs: Codable {
             let operational = student && (owned || roles.adminIDs.contains(state.myID))
             return ClubListing(club: state.club, joined: true, isAdmin: operational, canJoin: state.club.admissionsOpen ?? true,
                                pendingRequestCount: operational ? queue.filter { $0.status == .pending }.count : nil,
-                               isOwner: owned, incomingOwnership: roles.pendingTransfer?.toID == state.myID,
+                               isOwner: owned, isEBoard: roles.eBoardIDs?.contains(state.myID), incomingOwnership: roles.pendingTransfer?.toID == state.myID,
                                outgoingOwnership: roles.pendingTransfer?.fromID == state.myID, needsSuccession: owned && !student)
         }
         if memberships[Self.film.id] == nil {

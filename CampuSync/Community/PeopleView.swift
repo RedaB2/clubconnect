@@ -158,6 +158,9 @@ struct DirectoryPersonRow: View {
                 Text(member.name)
                     .font(.headline)
                     .foregroundStyle(theme.ink)
+                ForEach(member.boardTitles, id: \.self) { club in
+                    Text("E-board · " + club).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                }
                 if !academicLine.isEmpty {
                     Text(academicLine)
                         .font(.subheadline)

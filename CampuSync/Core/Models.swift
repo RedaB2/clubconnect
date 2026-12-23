@@ -66,6 +66,10 @@ struct Member: Identifiable, Codable, Hashable {
     var graduationYear: Int? = nil
     var classStanding: ClassStanding? = nil
 
+    // Supplied by the server for the viewed membership (all appointments on one's own profile).
+    var eBoardClubs: [String]? = nil
+    var boardTitles: [String] { effectiveKind() == .student ? eBoardClubs ?? [] : [] }
+
     var graduationLabel: String? {
         guard let graduationTerm, let graduationYear else { return nil }
         return "\(graduationTerm.title) \(graduationYear)"
@@ -96,14 +100,27 @@ struct ClubEvent: Identifiable, Codable, Hashable {
 struct EventTicket: Identifiable, Codable, Hashable {
     var id: String
     var eventID: String
-    var code: String
     var checkedIn: Bool
+}
 
-    // The signed sample pass in the app contains this fictional ticket and QR code.
-    static let offlineWalletSample = EventTicket(
-        id: "d260c077-5fd0-4979-8334-a8b111ba4cf8",
-        eventID: "a1000000-0000-4000-8000-000000000001", code: "D260C077", checkedIn: false
-    )
+struct MemberPass: Decodable {
+    let code: String
+    let name: String
+
+    // Reserved for the local fictional account. It cannot match a live hexadecimal credential.
+    static let sampleCode = "SAMP1E00CAFE2026"
+
+    var displayCode: String {
+        stride(from: 0, to: code.count, by: 4).map { String(code.dropFirst($0).prefix(4)) }.joined(separator: "-")
+    }
+}
+
+struct EventMemberStatus: Decodable {
+    enum Status: String, Decodable { case going, noRSVP, alreadyCheckedIn, checkedIn }
+    let memberID: String
+    let name: String
+    let kind: MemberKind
+    let status: Status
 }
 
 struct CommunityState: Codable {
@@ -113,7 +130,9 @@ struct CommunityState: Codable {
     var tickets: [EventTicket]
     var myID: String
     var isAdmin: Bool
+    var isEBoard: Bool?
     var role: ClubRole?
+    var sampleAnnouncementBoard: AnnouncementBoardData?
     var sampleLeadership: SampleLeadership?
 
     static let pilot = Club(id: "menasa", name: "MENASA",

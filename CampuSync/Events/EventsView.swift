@@ -164,7 +164,7 @@ private enum EventFilter: String, CaseIterable {
     var emptyDescription: String {
         switch self {
         case .upcoming: "Check back for the next club gathering."
-        case .going: "RSVP to an event to find it here with your ticket."
+        case .going: "RSVP to an event to find it here."
         case .past: "Club gatherings appear here after they end."
         }
     }
@@ -187,7 +187,7 @@ private struct FeaturedEventCard: View {
                             .overlay { Image(artwork).resizable().scaledToFill() }
                             .clipped()
                     } else {
-                        LinearGradient(colors: [theme.wash, theme.accent.opacity(0.22)],
+                        LinearGradient(colors: [theme.wash, theme.surface],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                             .overlay { ClubBadge(club: store.club, side: 76) }
                     }
@@ -276,7 +276,7 @@ struct EventDateTile: View {
         .padding(.vertical, 7)
         .padding(.horizontal, 5)
         .frame(minWidth: minWidth)
-        .foregroundStyle(onImage ? theme.ink : theme.accent)
+        .foregroundStyle(onImage ? theme.ink : theme.secondaryAccent)
         .background(onImage ? theme.surface : theme.wash, in: RoundedRectangle(cornerRadius: 12))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(date.formatted(date: .complete, time: .omitted))

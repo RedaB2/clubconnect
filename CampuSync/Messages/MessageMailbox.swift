@@ -11,10 +11,16 @@ struct DirectMessage: Codable, Identifiable, Hashable {
 }
 
 struct InboxConversation: Codable, Identifiable {
-    let peer: String
+    let clubID: String
+    let member: Member
     let latest: DirectMessage
     let unread: Int
-    var id: String { peer }
+    var id: String { clubID + "/" + member.id }
+
+    static func precedes(_ lhs: Self, _ rhs: Self) -> Bool {
+        if (lhs.unread > 0) != (rhs.unread > 0) { return lhs.unread > 0 }
+        return (lhs.latest.sentAt, lhs.latest.id) > (rhs.latest.sentAt, rhs.latest.id)
+    }
 }
 
 // Persist before sending. The caller reuses the message UUID until Postgres confirms it,
@@ -29,12 +35,13 @@ struct MessageMailbox {
 
     private struct Stored: Codable {
         var outgoing: [DirectMessage] = []
+        var recipientNames: [String: String]?
         var sampleHistory: [DirectMessage] = []
     }
 
-    init(_ store: ClubStore) {
+    init(_ store: ClubStore, clubID: String) {
         self.store = store
-        club = store.club.id
+        club = clubID
         me = store.me.id
         sample = store.isPreview
         let folder = Self.accountLocation(sample ? store.sampleOwnerID : me, sample: sample)
@@ -43,7 +50,7 @@ struct MessageMailbox {
 
     private func checkScope() throws {
         try Task.checkCancellation()
-        guard club == store.club.id, me == store.me.id, sample == store.isPreview, store.phase == .community else {
+        guard store.catalog.contains(where: { $0.id == club && $0.joined }), me == store.me.id, sample == store.isPreview, store.phase == .community else {
             throw CancellationError()
         }
     }
@@ -53,10 +60,14 @@ struct MessageMailbox {
             return try JSONDecoder().decode(Stored.self, from: Data(contentsOf: location))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             var empty = Stored()
-            if sample, let peer = store.members.first(where: { $0.id == "demo-yasmin" && $0.id != me }) {
+            if sample, club == CommunityState.pilot.id, let peer = store.sampleMessageMembers(in: club).first(where: { $0.id == "demo-yasmin" && $0.id != me }) {
                 empty.sampleHistory = [DirectMessage(id: "e624c0f0-c8e3-4ab3-80ee-c27dace7f066", sender: peer.id, recipient: me,
                     body: "Welcome! If you’re curious about working in tech after graduation, I’d be happy to chat.",
                     sentAt: Date(timeIntervalSince1970: 1_795_737_600), readAt: nil)]
+            } else if sample, club == SampleClubs.film.id, store.sampleMessageMembers(in: club).contains(where: { $0.id == "demo-omar" && $0.id != me }) {
+                empty.sampleHistory = [DirectMessage(id: "a53ab762-5ea0-472a-ac95-0be4ade9d702", sender: "demo-omar", recipient: me,
+                    body: "Welcome to Campus Cinema! Do you have a film in mind for our next screening?",
+                    sentAt: Date(timeIntervalSince1970: 1_795_824_000), readAt: nil)]
             }
             return empty
         }
@@ -111,6 +122,10 @@ struct MessageMailbox {
         body["c"] = club
         let data = try await store.rpc(name, body: JSONEncoder().encode(body))
         try checkScope()
+        return try Self.decode(T.self, from: data)
+    }
+
+    static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { d in
             let raw = try d.singleValueContainer().decode(String.self)
@@ -119,22 +134,35 @@ struct MessageMailbox {
             }
             throw ClubFailure("A message timestamp could not be read.")
         }
-        return try decoder.decode(T.self, from: data)
+        return try decoder.decode(type, from: data)
     }
 
     func pending(_ peer: String? = nil) throws -> [DirectMessage] {
-        try load().outgoing.filter { peer == nil || $0.recipient == peer }
+        try checkScope()
+        return try load().outgoing.filter { peer == nil || $0.recipient == peer }
     }
 
-    func enqueue(_ text: String, to peer: String) throws {
+    func pendingWithNames() throws -> [(DirectMessage, String?)] {
         try checkScope()
+        let state = try load()
+        return state.outgoing.map { ($0, state.recipientNames?[$0.recipient]) }
+    }
+
+    func enqueue(_ text: String, to member: Member) throws {
+        try checkScope()
+        let peer = member.id
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, body.unicodeScalars.count <= 4000 else { throw ClubFailure("Enter a message of up to 4,000 characters.") }
-        guard peer != me, store.members.contains(where: { $0.id == peer }) else { throw ClubFailure("Choose another member of this club.") }
+        guard peer != me, !sample || store.sampleMessageMembers(in: club).contains(where: { $0.id == peer }) else { throw ClubFailure("Choose another member of this club.") }
         let message = DirectMessage(id: UUID().uuidString.lowercased(), sender: me, recipient: peer, body: body, sentAt: .now)
         var state = try load()
         if sample { state.sampleHistory.append(message) }
-        else { state.outgoing.append(message) }
+        else {
+            state.outgoing.append(message)
+            var names = state.recipientNames ?? [:]
+            names[peer] = member.name
+            state.recipientNames = names
+        }
         try save(state)
     }
 
@@ -142,6 +170,8 @@ struct MessageMailbox {
         try checkScope()
         var state = try load()
         state.outgoing.removeAll { $0.id == id }
+        let recipients = Set(state.outgoing.map(\.recipient))
+        state.recipientNames = state.recipientNames?.filter { recipients.contains($0.key) }
         try save(state)
     }
 
@@ -164,19 +194,15 @@ struct MessageMailbox {
         if let firstError { throw firstError }
     }
 
-    func inbox(before cursor: String? = nil) async throws -> [InboxConversation] {
+    func sampleInbox() throws -> [InboxConversation] {
         try checkScope()
-        if sample {
-            let messages = try load().sampleHistory.sorted { $0.sentAt > $1.sentAt }
-            let grouped = Dictionary(grouping: messages) { $0.sender == me ? $0.recipient : $0.sender }
-            let rows = grouped.compactMap { peer, entries -> InboxConversation? in
-                guard let newest = entries.first else { return nil }
-                return InboxConversation(peer: peer, latest: newest, unread: entries.filter { $0.recipient == me && $0.readAt == nil }.count)
-            }.sorted { $0.latest.sentAt > $1.latest.sentAt }
-            let offset = cursor.flatMap { id in rows.firstIndex { $0.latest.id == id } }.map { $0 + 1 } ?? 0
-            return Array(rows.dropFirst(offset).prefix(40))
+        let messages = try load().sampleHistory
+        let members = Dictionary(uniqueKeysWithValues: store.sampleMessageMembers(in: club).map { ($0.id, $0) })
+        return Dictionary(grouping: messages) { $0.sender == me ? $0.recipient : $0.sender }.compactMap { peer, entries in
+            guard let member = members[peer], let latest = entries.max(by: { ($0.sentAt,$0.id) < ($1.sentAt,$1.id) }) else { return nil }
+            return InboxConversation(clubID: club, member: member, latest: latest,
+                                     unread: entries.filter { $0.recipient == me && $0.readAt == nil }.count)
         }
-        return try await call("message_inbox", cursor.map { ["cursor_id": $0] } ?? [:], as: [InboxConversation].self)
     }
 
     func history(_ peer: String, cursor: String? = nil) async throws -> [DirectMessage] {
@@ -202,5 +228,64 @@ struct MessageMailbox {
         } else {
             _ = try await store.rpc("read_messages", body: JSONEncoder().encode(["c": club, "peer": peer, "through_id": message.id]))
         }
+    }
+}
+
+// The local outbox stays in its original account/club file. Displaying or filtering
+// the combined inbox never changes the active club in ClubStore.
+@MainActor
+struct AccountMessageInbox {
+    let store: ClubStore
+    let clubFilter: String?
+
+    private var clubIDs: [String] {
+        store.catalog.filter { $0.joined && (clubFilter == nil || $0.id == clubFilter) }.map(\.id)
+    }
+
+    func page(after cursor: InboxConversation? = nil) async throws -> [InboxConversation] {
+        try Task.checkCancellation()
+        if store.isPreview {
+            let rows = try clubIDs.flatMap { try MessageMailbox(store, clubID: $0).sampleInbox() }.sorted(by: InboxConversation.precedes)
+            let offset = cursor.flatMap { anchor in rows.firstIndex { $0.id == anchor.id } }.map { $0 + 1 } ?? 0
+            return Array(rows.dropFirst(offset).prefix(40))
+        }
+        struct Request: Encodable {
+            let filter_club: String?
+            let cursor_id: String?
+            let cursor_unread: Bool?
+        }
+        let me = store.me.id
+        let request = Request(filter_club: clubFilter, cursor_id: cursor?.latest.id, cursor_unread: cursor.map { $0.unread > 0 })
+        let data = try await store.rpc("account_message_inbox", body: JSONEncoder().encode(request))
+        try Task.checkCancellation()
+        guard store.phase == .community, !store.isPreview, store.me.id == me else { throw CancellationError() }
+        return try MessageMailbox.decode([InboxConversation].self, from: data)
+    }
+
+    func deliverPending() async throws {
+        var firstProblem: Error?
+        for clubID in clubIDs {
+            do { try await MessageMailbox(store, clubID: clubID).deliverPending() }
+            catch is CancellationError { throw CancellationError() }
+            catch { if firstProblem == nil { firstProblem = error } }
+        }
+        if let firstProblem { throw firstProblem }
+    }
+
+    func includingPending(_ page: [InboxConversation]) throws -> [InboxConversation] {
+        var rows: [String: InboxConversation] = [:]
+        for row in page { rows[row.id] = row }
+        for clubID in clubIDs {
+            let mailbox = MessageMailbox(store, clubID: clubID)
+            for (message, savedName) in try mailbox.pendingWithNames() {
+                let key = clubID + "/" + message.recipient
+                let previous = rows[key]
+                guard previous.map({ $0.latest.sentAt < message.sentAt }) ?? true else { continue }
+                let activeMember = store.club.id == clubID ? store.members.first { $0.id == message.recipient } : nil
+                let member = previous?.member ?? activeMember ?? Member(id: message.recipient, name: savedName ?? "Club member", kind: .student)
+                rows[key] = InboxConversation(clubID: clubID, member: member, latest: message, unread: previous?.unread ?? 0)
+            }
+        }
+        return rows.values.sorted(by: InboxConversation.precedes)
     }
 }

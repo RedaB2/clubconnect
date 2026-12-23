@@ -7,6 +7,7 @@ struct MessageThreadView: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.dynamicTypeSize) private var typeSize
     let member: Member
+    let club: Club
     var refreshInbox: (() async -> Void)? = nil
     @State private var showingProfile = false
     @State private var messages: [DirectMessage] = []
@@ -54,7 +55,7 @@ struct MessageThreadView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .navigationTitle(member.name)
-        .modifier(ThreadClubSubtitle(clubName: store.club.name))
+        .modifier(ThreadClubSubtitle(memberName: member.name, clubName: club.name))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(width == .compact ? .hidden : .automatic, for: .tabBar)
         .toolbar {
@@ -68,14 +69,14 @@ struct MessageThreadView: View {
         }
         .sheet(isPresented: $showingProfile) {
             NavigationStack {
-                MemberProfile(member: store.members.first { $0.id == member.id } ?? member)
+                MemberProfile(member: member)
                     .navigationTitle("Member profile").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingProfile = false } } }
             }
         }
-        .task(id: "\(store.club.id)/\(store.me.id)/\(member.id)/\(scene == .active)") {
+        .task(id: "\(club.id)/\(store.me.id)/\(member.id)/\(scene == .active)") {
             guard scene == .active else { return }
-            await MessageLiveUpdates(store: store).listen {
+            await MessageLiveUpdates(store: store, club: club.id).listen {
                 await refresh()
                 await refreshInbox?()
                 return problem == nil && queue.isEmpty
@@ -171,7 +172,7 @@ struct MessageThreadView: View {
                 if waiting && !updating && problem != nil {
                     Button("Remove from outbox", role: .destructive) {
                         do {
-                            let mailbox = MessageMailbox(store)
+                            let mailbox = MessageMailbox(store, clubID: club.id)
                             try mailbox.removeFromOutbox(message.id)
                             queue = try mailbox.pending(member.id)
                         } catch { problem = error.localizedDescription }
@@ -185,8 +186,8 @@ struct MessageThreadView: View {
     private func send() async {
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
-            let mailbox = MessageMailbox(store)
-            try mailbox.enqueue(draft, to: member.id)
+            let mailbox = MessageMailbox(store, clubID: club.id)
+            try mailbox.enqueue(draft, to: member)
             draft = ""
             queue = try mailbox.pending(member.id)
             scrollTarget = queue.last?.id
@@ -199,7 +200,7 @@ struct MessageThreadView: View {
         if updating { needsRefresh = true; return }
         updating = true
         defer { loading = false; finishLoading() }
-        let mailbox = MessageMailbox(store)
+        let mailbox = MessageMailbox(store, clubID: club.id)
         do {
             queue = try mailbox.pending(member.id)
             var deliveryProblem: String?
@@ -239,7 +240,7 @@ struct MessageThreadView: View {
         updating = true
         defer { finishLoading() }
         do {
-            let page = try await MessageMailbox(store).history(member.id, cursor: first.id)
+            let page = try await MessageMailbox(store, clubID: club.id).history(member.id, cursor: first.id)
             messages.insert(contentsOf: page, at: 0)
             older = page.count == 40
             scrollTarget = first.id
@@ -249,11 +250,22 @@ struct MessageThreadView: View {
 
 
 private struct ThreadClubSubtitle: ViewModifier {
+    let memberName: String
     let clubName: String
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26, *) { content.navigationSubtitle(Text(clubName)) }
-        else { content }
+        else {
+            content.toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(memberName).font(.headline)
+                        Text(clubName).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1).accessibilityElement(children: .combine)
+                }
+            }
+        }
     }
 }

@@ -10,7 +10,7 @@ final class MessageFlowTests: XCTestCase {
         let app = openSample()
         let messages = app.buttons["Messages"].firstMatch
         messages.tap()
-        let row = app.descendants(matching: .any)["conversation-demo-yasmin"].firstMatch
+        let row = app.descendants(matching: .any)["conversation-menasa-demo-yasmin"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 8), app.debugDescription)
         capture("Messages inbox")
         app.buttons["New message"].firstMatch.tap()
@@ -47,6 +47,41 @@ final class MessageFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Yasmin Mansour"].firstMatch.exists)
         app.buttons["Done"].tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+    }
+
+    func testInboxFilterLeavesTheActiveClubUnchanged() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        let app = openSample()
+        app.tabBars.buttons["Clubs"].tap()
+        app.buttons["discover-club-campus-cinema"].tap()
+        app.buttons["Join Campus Cinema"].tap()
+        XCTAssertTrue(app.navigationBars["Campus Cinema"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Messages"].tap()
+        let yasmin = app.descendants(matching: .any)["conversation-menasa-demo-yasmin"].firstMatch
+        let omar = app.descendants(matching: .any)["conversation-campus-cinema-demo-omar"].firstMatch
+        XCTAssertTrue(yasmin.waitForExistence(timeout: 5))
+        XCTAssertTrue(omar.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Switch club, Campus Cinema"].exists)
+
+        let filter = app.buttons["inbox-club-filter"].firstMatch
+        filter.tap()
+        app.buttons["MENASA"].firstMatch.tap()
+        XCTAssertTrue(yasmin.waitForExistence(timeout: 5))
+        XCTAssertFalse(omar.exists)
+        yasmin.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["Message to Yasmin Mansour"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Welcome!")).firstMatch.exists
+                      || app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Yasmin Mansour, Welcome!")).firstMatch.exists)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        filter.tap()
+        app.buttons["All clubs"].firstMatch.tap()
+        XCTAssertTrue(omar.waitForExistence(timeout: 5))
+        XCTAssertTrue(yasmin.waitForExistence(timeout: 5))
+        XCTAssertLessThan(omar.frame.minY, yasmin.frame.minY, "Unread Cinema conversation stays above the read MENASA conversation.")
+        capture("Inbox across two clubs")
+        app.tabBars.buttons["Events"].tap()
+        XCTAssertTrue(app.buttons["Switch club, Campus Cinema"].waitForExistence(timeout: 5))
     }
 
     func testDirectorySearchMatchesInterests() {

@@ -8,6 +8,7 @@ struct AlumniMembershipView: View {
     @State private var search = ""
     @State private var selectedClub: Club?
     @State private var editingProfile = false
+    @State private var showingMemberPass = false
     @State private var problem: String?
 
     private var matchingClubs: [ClubListing] {
@@ -73,9 +74,10 @@ struct AlumniMembershipView: View {
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.loadMembership() } }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NonmemberAccountMenu(editProfile: { editingProfile = true }) { problem = $0 }
+                    NonmemberAccountMenu(editProfile: { editingProfile = true }, showPass: { showingMemberPass = true }) { problem = $0 }
                 }
             }
+            .sheet(isPresented: $showingMemberPass) { MemberPassView() }
             .sheet(item: $selectedClub) { club in
                 AlumniApplicationSheet(club: club) { selectedClub = nil }
             }
@@ -126,10 +128,12 @@ struct NonmemberAccountMenu: View {
     @Environment(ClubStore.self) private var store
     @State private var confirmingDeletion = false
     var editProfile: (() -> Void)?
+    var showPass: (() -> Void)?
     let onError: (String) -> Void
 
     var body: some View {
         Menu("Account", systemImage: "person.crop.circle") {
+            if let showPass { Button("Member pass", systemImage: "qrcode", action: showPass) }
             if let editProfile {
                 Button("Edit alumni profile", systemImage: "person.text.rectangle", action: editProfile)
             }

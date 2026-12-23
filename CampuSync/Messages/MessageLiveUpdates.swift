@@ -4,21 +4,21 @@ import Realtime
 @MainActor
 struct MessageLiveUpdates {
     let store: ClubStore
+    var club: String? = nil
 
     func listen(_ reconcile: @escaping @MainActor () async -> Bool) async {
         let member = store.me.id
-        let club = store.club.id
         _ = await reconcile()
         guard !store.isPreview else { return }
 
         func isCurrent() -> Bool {
             !Task.isCancelled && !store.isPreview && store.phase == .community
-                && store.me.id == member && store.club.id == club
+                && store.me.id == member && (club == nil || store.catalog.contains { $0.joined && $0.id == club })
         }
 
         var backoff = 2
         while isCurrent() {
-            let connected = await subscribe(member: member, club: club, reconcile: reconcile)
+            let connected = await subscribe(member: member, reconcile: reconcile)
             guard isCurrent() else { return }
             if connected { backoff = 2 }
             do { try await Task.sleep(for: .seconds(backoff)) } catch { return }
@@ -28,7 +28,7 @@ struct MessageLiveUpdates {
         }
     }
 
-    private func subscribe(member: String, club: String, reconcile: @escaping @MainActor () async -> Bool) async -> Bool {
+    private func subscribe(member: String, reconcile: @escaping @MainActor () async -> Bool) async -> Bool {
         let options = RealtimeClientOptions(
             headers: ["apikey": PilotConfiguration.key],
             maxRetryAttempts: 1,
@@ -36,7 +36,8 @@ struct MessageLiveUpdates {
             handleAppLifecycle: false
         )
         let client = RealtimeClientV2(url: PilotConfiguration.url.appending(path: "realtime/v1"), options: options)
-        let channel = client.channel("mail:\(member.lowercased()):\(club)") { $0.isPrivate = true }
+        let topic = club.map { "mail:\(member.lowercased()):\($0)" } ?? "inbox:\(member.lowercased())"
+        let channel = client.channel(topic) { $0.isPrivate = true }
         // Keep one pending refresh, even when read receipts or multiple inserts arrive during a fetch.
         let (events, wake) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let onChange = channel.onBroadcast(event: "changed") { _ in wake.yield() }
@@ -63,7 +64,7 @@ struct MessageLiveUpdates {
         var delay = 2
         for await _ in events {
             guard !Task.isCancelled, client.status == .connected, channel.status == .subscribed,
-                  store.club.id == club, store.me.id == member, !store.isPreview else { break }
+                  (club == nil || store.catalog.contains { $0.joined && $0.id == club }), store.me.id == member, !store.isPreview else { break }
             retry?.cancel()
             if await reconcile() {
                 delay = 2

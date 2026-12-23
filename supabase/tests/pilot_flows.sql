@@ -25,6 +25,7 @@ declare
     ticket jsonb;
     ticket_code text;
     organizer_ticket jsonb;
+    organizer_code text;
 begin
     -- Creation of disposable test identities and a private club is the only
     -- privileged setup. All subsequent actions use the authenticated RPC role.
@@ -58,6 +59,7 @@ begin
     assert state->'club'->>'secondaryHex' = '#254E77', 'Older client saves preserve the secondary color';
     state := public.set_rsvp(first_event, true, club);
     organizer_ticket := state->'tickets'->0;
+    organizer_code := public.my_member_pass()->>'code';
 
     perform set_config('request.jwt.claims', jsonb_build_object('sub', student, 'role', 'authenticated')::text, true);
     begin
@@ -88,12 +90,12 @@ begin
     perform public.save_profile(profile_data, club);
     state := public.set_rsvp(first_event, true, club);
     ticket := state->'tickets'->0;
-    ticket_code := ticket->>'code';
-    assert ticket_code is not null and ticket_code <> organizer_ticket->>'code', 'Each attendee has a distinct ticket';
+    ticket_code := public.my_member_pass()->>'code';
+    assert ticket_code is not null and ticket_code <> organizer_code, 'Each member has a distinct pass';
     state := public.set_rsvp(first_event, true, club);
     assert state->'tickets' = jsonb_build_array(ticket), 'A repeated RSVP returns the same single private ticket';
     begin
-        perform public.check_in(first_event, ticket_code, club);
+        perform public.event_member_status(club, first_event, ticket_code, true);
         raise exception 'Ordinary member checked in a ticket' using errcode = 'XX000';
     exception when insufficient_privilege then null;
     end;
@@ -102,19 +104,11 @@ begin
     state := public.snapshot(club);
     assert state->'tickets' = jsonb_build_array(organizer_ticket), 'Organizer snapshot contains only their own tickets';
     assert (state->'members') @> jsonb_build_array(profile_data || jsonb_build_object('id', student)), 'Edited profile is visible across accounts';
-    begin
-        perform public.check_in(second_event, ticket_code, club);
-        raise exception 'Wrong event accepted a ticket' using errcode = 'XX000';
-    exception when raise_exception then
-        assert sqlerrm = 'No matching ticket for this event.';
-    end;
-    assert public.check_in(first_event, ticket_code, club) = 'Pilot student', 'Organizer checks in the correct attendee';
-    begin
-        perform public.check_in(first_event, ticket_code, club);
-        raise exception 'Repeated check-in succeeded' using errcode = 'XX000';
-    exception when raise_exception then
-        assert sqlerrm = 'This ticket has already been checked in.';
-    end;
+    assert public.event_member_status(club, second_event, ticket_code, true)->>'status' = 'noRSVP', 'Cannot admit without an RSVP';
+    assert public.event_member_status(club, first_event, ticket_code, false)->>'status' = 'going', 'Lookup does not admit';
+    assert public.event_member_status(club, first_event, ticket_code, true)
+        @> '{"name":"Pilot student","kind":"alumni","status":"checkedIn"}'::jsonb, 'Organizer checks in the correct attendee';
+    assert public.event_member_status(club, first_event, ticket_code, true)->>'status' = 'alreadyCheckedIn', 'Repeated scan is idempotent';
 
     perform set_config('request.jwt.claims', jsonb_build_object('sub', student, 'role', 'authenticated')::text, true);
     state := public.snapshot(club);
@@ -132,10 +126,10 @@ begin
         'Deleting an account removes only its member profile';
     assert state->'tickets' = jsonb_build_array(organizer_ticket), 'Deleting another member preserves the organizer ticket';
     begin
-        perform public.check_in(first_event, ticket_code, club);
+        perform public.event_member_status(club, first_event, ticket_code, true);
         raise exception 'Deleted member retained a ticket' using errcode = 'XX000';
     exception when raise_exception then
-        assert sqlerrm = 'No matching ticket for this event.';
+        assert sqlerrm = 'No member of this club matches that code.';
     end;
 end
 $pilot_test$;

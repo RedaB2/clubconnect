@@ -7,6 +7,41 @@ final class LeadershipTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testEBoardCanAnnounceWithoutManagingClub() {
+        let app = sample(["-CampuSyncEBoardMember"])
+        XCTAssertFalse(app.buttons["Create event"].exists)
+        app.tabBars.buttons["Clubs"].tap()
+        app.buttons["select-club-menasa"].tap()
+        XCTAssertFalse(app.buttons["Edit club"].exists)
+        app.buttons["club-announcements"].tap()
+        app.buttons["compose-announcement"].tap()
+        app.textFields["Title"].tap()
+        app.textFields["Title"].typeText("Board update")
+        let message = app.descendants(matching: .any)["Message"].firstMatch
+        message.tap()
+        message.typeText("Meet us on Friday.")
+        app.buttons["Post"].tap()
+        XCTAssertTrue(app.staticTexts["Board update"].waitForExistence(timeout: 5))
+    }
+
+    func testEBoardAppointmentAppearsOnMemberProfileAndCanBeRemoved() {
+        let app = sample()
+        openLeadership(app)
+        select("Lina Khoury", from: "Add e-board member", in: app)
+        XCTAssertTrue(app.buttons["Remove e-board member Lina Khoury"].waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+        app.tabBars.buttons["People"].tap()
+        let lina = app.buttons["member-demo-lina"]
+        XCTAssertTrue(lina.waitForExistence(timeout: 5))
+        XCTAssertTrue(lina.label.contains("E-board"))
+        lina.tap()
+        XCTAssertTrue(app.staticTexts["E-board · MENASA"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Clubs"].tap()
+        app.buttons["Club leadership"].tap()
+        app.buttons["Remove e-board member Lina Khoury"].tap()
+        XCTAssertTrue(app.staticTexts["No e-board members yet"].waitForExistence(timeout: 5))
+    }
+
     func testOwnerAddsTwoAdminsAndReplacesPendingSuccessor() {
         let app = sample()
         openLeadership(app)
