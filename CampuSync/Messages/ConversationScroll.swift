@@ -20,7 +20,12 @@ extension View {
             guard let next else { return }
             target.wrappedValue = nil
             // The target can arrive in the same update as its row. Wait until that row has been laid out.
-            Task { @MainActor in reader.scrollTo(next.id, anchor: next.anchor) }
+            Task { @MainActor in
+                reader.scrollTo(next.id, anchor: next.anchor)
+                // Sending a long message also shrinks the field below, which can move the row again.
+                try? await Task.sleep(for: .milliseconds(100))
+                reader.scrollTo(next.id, anchor: next.anchor)
+            }
         }
     }
 }

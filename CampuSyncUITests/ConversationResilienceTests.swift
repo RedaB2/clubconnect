@@ -25,6 +25,29 @@ final class ConversationResilienceTests: XCTestCase {
         assertVisible("You, Line 14,", above: composer, in: app)
     }
 
+    func testLongDirectMessagesAppearAboveTheKeyboard() {
+        checkLongMessages(in: "conversation-menasa-demo-yasmin", composer: "Message to Yasmin Mansour", button: "Send message")
+    }
+
+    func testLongCommunityMessagesAppearAboveTheKeyboard() {
+        checkLongMessages(in: "community-chat-menasa", composer: "community-chat-composer", button: "community-chat-send")
+    }
+
+    /// The field grows with a long message and shrinks once it's sent, just as the message joins the conversation.
+    private func checkLongMessages(in thread: String, composer id: String, button: String) {
+        let app = openMessages()
+        openThread(thread, in: app)
+        let composer = app.descendants(matching: .any)[id].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        composer.tap()
+        let long = " is long enough to need several lines, both in the field where it is written and in the conversation it joins."
+        for (number, text) in ["", long, long, "", long, long].enumerated() {
+            composer.typeText("Note \(number)" + text)
+            app.buttons[button].tap()
+            assertVisible("You, Note \(number)", above: composer, in: app)
+        }
+    }
+
     func testFirstDirectMessageOfTheDayIsVisibleInLandscape() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
         let app = openMessages()
