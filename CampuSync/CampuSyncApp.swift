@@ -112,7 +112,7 @@ private struct AppRoot: View {
                 FirstRunIntroduction { didFinishIntroduction = true }
             } else {
                 WelcomeView(sampleInvitation: route?.sample == true, alumniInvitation: route?.alumni == true,
-                            invitedClubName: route.flatMap { link in
+                            isInvited: route != nil, invitedClubName: route.flatMap { link in
                                 store.catalog.first { $0.id == link.clubID }?.club.name ?? (link.clubID == "menasa" ? "MENASA" : nil)
                             })
             }

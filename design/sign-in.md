@@ -84,6 +84,7 @@ Top to bottom: wordmark row (44 high, `AccountWordmark`), 5 pt, photo, title 24 
 | Ordinary visit | Find your people at USC. |
 | Club or event link | Join MENASA. |
 | Alumni club link | Welcome back to MENASA. |
+| Link to a club whose name isn’t known before sign-in | Join your club. / Welcome back to your club. |
 
 | Situation | Reply under the field |
 | --- | --- |
@@ -96,7 +97,7 @@ Top to bottom: wordmark row (44 high, `AccountWordmark`), 5 pt, photo, title 24 
 | Button tapped with an unfinished address | That address looks unfinished. |
 | Request failed | The error's own sentence |
 
-A tap on `name@usc.ed`, or any other start of `usc.edu`, counts as an unfinished address. Editing the address while a request is running cancels it. Asking again for the same address during the cooldown goes to Code without sending a second email.
+A tap on `name@usc.ed`, or any other start of `usc.edu`, counts as an unfinished address. A request that has started always finishes, because its email may already be out. Editing the address only means its answer no longer opens Code or shows an error. Each address keeps its own 60-second cooldown; asking for the same one again within it goes to Code without sending a second email.
 
 Main button: **Email me a code**, busy **Sending…**. Sample invitation: the sample action reads "Open sample invitation".
 
@@ -116,7 +117,7 @@ Pushed on the navigation stack with an empty title, so the system back button an
 - Body, 8 pt below: Enter the six digits we sent to **name@usc.edu**. The address wraps wherever it has to, never with an added hyphen, and is selectable. The same sentence serves "I already have a code".
 - Cells, 26 pt below. Reply, 12 pt below the cells. Then the two text actions.
 
-**The field.** One real `UITextField` lies across all six cells with clear text and a clear tint: `.oneTimeCode`, `.numberPad`, identifier `account-otp`. SwiftUI’s `TextField` is one line tall and moves its caret to wherever it is touched, so a tap on the first cell would put the next digit there. This one fills the cells and keeps its caret at the end. Do not hide it with opacity 0, which breaks autofill and paste. Keep only digits and only the first six. A pasted message gives up its six-digit code and replaces whatever was typed.
+**The field.** One real `UITextField` lies across all six cells with clear text and a clear tint: `.oneTimeCode`, `.numberPad`, identifier `account-otp`. SwiftUI’s `TextField` is one line tall and moves its caret to wherever it is touched, so a tap on the first cell would put the next digit there. This one fills the cells and keeps its caret at the end. Do not hide it with opacity 0, which breaks autofill and paste. Keep only digits and only the first six. A pasted message gives up its six-digit code and replaces whatever was typed. Six digits in a row win, then six with spaces or hyphens between them, so a date or “10 minutes” in the message is not taken for the code.
 
 On iPad use `.numbersAndPunctuation`, here and for the graduation year. iPad shows the number pad in a popover that covers the first cells and both actions. The cells draw what it holds, ignore touches and are hidden from VoiceOver.
 
@@ -134,9 +135,9 @@ On iPad use `.numbersAndPunctuation`, here and for the graduation year. iPad sho
 | New code sent | Clears | **New code sent.** Only the newest one works. | Countdown restarts |
 | Right | Bar folds into an 88 pt icon tile, radius 24: `accent` fill, C in `wash`, S in the label color, mark at 58 | None | Nothing |
 
-The error reply disappears when the next digit is typed. The refused digits shake on screen while the field behind them is already empty, so nobody has to wait for the motion to end. When the keyboard leaves little room, the reply and **Try again** scroll into view.
+The error reply disappears when the next digit is typed. The refused digits shake on screen while the field behind them is already empty, so nobody has to wait for the motion to end; the next digit stops it. When the keyboard leaves little room, the reply and **Try again** scroll into view.
 
-**Resend** reads "Send a new code in 42s" in placeholder ink while cooling down and "Send a new code" in `accent` after. After "I already have a code" there is no cooldown. **Use a different address** goes back with the address still in the field and focused. Focus it once the pop has finished, or the button ends up behind the keyboard.
+**Resend** reads "Send a new code in 42s" in placeholder ink while cooling down and "Send a new code" in `accent` after. After "I already have a code" there is no cooldown. While a new code is being sent the cells take no digits and nothing is checked, because the old code is about to stop working. If sending fails, the digits are still there. **Use a different address** goes back with the address still in the field and focused. Focus it once the pop has finished, or the button ends up behind the keyboard.
 
 **Success.** The title changes to **You’re in.**, the body to "**name@usc.edu** is verified.", and the keyboard leaves. `ClubStore.verifyCode` sets `phase = .loading` right after verification, which would remove this screen. Give it an `onVerified: () async -> Void` step between `auth.verifyCode` and `enterVerifiedSession()`, and play the 0.8 s moment there. That is the only added wait.
 
@@ -153,6 +154,8 @@ Replace the `Form` with the same leading column. No navigation title; the Accoun
 7. Class standing menu ("Class standing"), only for a current student, sliding in 10 pt below and scrolling into view.
 8. Reply, only when something needs saying.
 9. Main button in the bottom `safeAreaInset`: **Pick your first club**, alum **Find your clubs**, completing **Save profile**. Busy: **Saving…**
+
+The missing field gets the focus and the reply scrolls into view. At accessibility sizes, or on an iPhone on its side, both may not fit; then the field stays in view.
 
 | Needs saying | Reply |
 | --- | --- |

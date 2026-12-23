@@ -304,7 +304,7 @@ struct DirectoryPersonRow: View {
                 if !academicLine.isEmpty {
                     Text(academicLine)
                         .font(.subheadline)
-                        .foregroundStyle(theme.ink.opacity(0.8))
+                        .foregroundStyle(contrast == .increased ? theme.ink : theme.ink.opacity(0.8))
                 }
                 if showsInterests {
                     if !shared.isEmpty {

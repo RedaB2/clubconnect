@@ -5,6 +5,7 @@ struct EnrollmentView: View {
     @Environment(\.brandTheme) private var theme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var name = ""
@@ -18,10 +19,11 @@ struct EnrollmentView: View {
     /// What the last tap found missing. The reply goes away once it is filled in.
     @State private var asked: Need?
     @State private var problem: String?
-    @FocusState private var typing: Field?
+    @FocusState private var typing: Place?
     @AccessibilityFocusState private var titleFocused: Bool
 
-    private enum Field { case name, year, club }
+    /// What can be typed in or scrolled to.
+    private enum Place { case name, year, club, standing, reply }
 
     private enum Need: Equatable {
         case name, shorterName, graduation, yearInRange, pastGraduation, standing, club, clubName, shorterClubName
@@ -60,7 +62,7 @@ struct EnrollmentView: View {
     private var profileNeeds: [Need] {
         var needs: [Need] = []
         if name.communityTrimmed.isEmpty { needs.append(.name) }
-        if name.communityTrimmed.count > 100 { needs.append(.shorterName) }
+        if name.communityTrimmed.unicodeScalars.count > 100 { needs.append(.shorterName) }
         if let year, !GraduationTerm.validYears.contains(year) { needs.append(.yearInRange) }
         else if term == nil || year == nil { needs.append(.graduation) }
         if store.isAlumniAccount, memberKind == .student { needs.append(.pastGraduation) }
@@ -71,7 +73,7 @@ struct EnrollmentView: View {
     private var clubNeeds: [Need] {
         if creating {
             let title = newClubName.communityTrimmed
-            return title.isEmpty ? [.clubName] : title.count > 60 ? [.shorterClubName] : []
+            return title.isEmpty ? [.clubName] : title.unicodeScalars.count > 60 ? [.shorterClubName] : []
         }
         return selectedClub == nil ? [.club] : []
     }
@@ -114,7 +116,7 @@ struct EnrollmentView: View {
                     .submitLabel(.done).focused($typing, equals: .name)
                     .accessibilityIdentifier("onboarding-name")
             }
-            .id(Field.name)
+            .id(Place.name)
             .padding(.top, 20)
             Text(store.isAlumniAccount ? "When did you graduate?" : "When do you graduate?")
                 .font(BrandTypography.title3).foregroundStyle(theme.ink)
@@ -131,13 +133,13 @@ struct EnrollmentView: View {
                         .keyboardType(AccountLayout.digitKeyboard).focused($typing, equals: .year)
                         .accessibilityLabel("Graduation year").accessibilityIdentifier("graduation-year-input")
                 }
-                .id(Field.year)
+                .id(Place.year)
             }
             if needsStanding {
                 AccountMenuField(prompt: "Class standing", label: "Class standing", selection: $standing,
                                  options: ClassStanding.allCases, title: \.title)
                     .accessibilityIdentifier("standing-picker")
-                    .id(Part.standing)
+                    .id(Place.standing)
                     .padding(.top, 10)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
@@ -264,7 +266,7 @@ struct EnrollmentView: View {
                         .textInputAutocapitalization(.words).submitLabel(.done)
                         .focused($typing, equals: .club)
                 }
-                .id(Field.club)
+                .id(Place.club)
                 .padding([.horizontal, .bottom], 16)
                 .transition(.opacity)
             }
@@ -320,7 +322,7 @@ struct EnrollmentView: View {
                         .accessibilityAddTraits(.isHeader).accessibilityFocused($titleFocused)
                     Text(detail).foregroundStyle(theme.supportingInk(contrast)).padding(.top, 8)
                     content
-                    AccountReply(message: reply).padding(.top, 10).id(Part.reply)
+                    AccountReply(message: reply).padding(.top, 10).id(Place.reply)
                         .animation(AccountReply.animation(reduceMotion: reduceMotion), value: reply)
                     if scrollsButton { button.padding(.top, 20) }
                 }
@@ -341,20 +343,13 @@ struct EnrollmentView: View {
                         .background(theme.canvas)
                 }
             }
-            .onChange(of: reply) { _, reply in
-                if reply != nil { reveal(Part.reply, in: scroll) }
-            }
-            .onChange(of: typing) { _, field in
-                if let field, reply == nil { reveal(field, in: scroll) }
-            }
-            .onChange(of: needsStanding) { _, needed in
-                if needed { reveal(Part.standing, in: scroll) }
+            // Lets the layout settle first, and starts over when something else needs attention.
+            .task(id: Attention(place: place(for: reply), reply: reply)) {
+                do { try await Task.sleep(for: .seconds(0.4)) } catch { return }
+                reveal(place(for: reply), in: scroll)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                withAnimation(changeAnimation) {
-                    if reply != nil { scroll.scrollTo(Part.reply) }
-                    else if let typing { scroll.scrollTo(typing) }
-                }
+                reveal(place(for: reply), in: scroll)
             }
         }
         .background(theme.canvas.ignoresSafeArea())
@@ -365,14 +360,20 @@ struct EnrollmentView: View {
         }
     }
 
-    private enum Part { case standing, reply }
+    private struct Attention: Equatable { let place: Place?; let reply: AccountMessage? }
 
-    /// Lets a layout change settle first. A keyboard that arrives later scrolls again.
-    private func reveal<Target: Hashable & Sendable>(_ target: Target, in scroll: ScrollViewProxy) {
-        Task {
-            try? await Task.sleep(for: .seconds(0.4))
-            withAnimation(changeAnimation) { scroll.scrollTo(target) }
-        }
+    /// What has to be on screen. Where the field and the reply can't both fit, the field wins.
+    private func place(for reply: AccountMessage?) -> Place? {
+        let cramped = typeSize.isAccessibilitySize || verticalSizeClass == .compact
+        if cramped, let typing { return typing }
+        if reply != nil { return .reply }
+        // Finishing the year brings in the class standing right below it.
+        return typing == .year && needsStanding && standing == nil ? .standing : typing
+    }
+
+    private func reveal(_ place: Place?, in scroll: ScrollViewProxy) {
+        guard let place else { return }
+        withAnimation(changeAnimation) { scroll.scrollTo(place) }
     }
 
     private func prompt(_ text: String) -> Text { Text(text).foregroundStyle(theme.placeholderInk(contrast)) }

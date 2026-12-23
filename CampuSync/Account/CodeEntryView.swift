@@ -6,7 +6,7 @@ struct CodeEntryView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let email: String
-    @Binding var sent: SentCode?
+    let requests: CodeRequests
     let changeAddress: () -> Void
 
     @State private var code = ""
@@ -15,7 +15,6 @@ struct CodeEntryView: View {
     @State private var rejection: AccountCodeField.Rejection?
     @State private var reply: AccountMessage?
     @State private var canRetry = false
-    @State private var resending = false
     @AccessibilityFocusState private var titleFocused: Bool
 
     var body: some View {
@@ -31,7 +30,8 @@ struct CodeEntryView: View {
                         .contentTransition(.opacity)
                         .textSelection(.enabled)
                         .padding(.top, 8)
-                    AccountCodeField(code: $code, isFocused: $isTyping, stage: stage, rejection: rejection, onSubmit: verify)
+                    AccountCodeField(code: $code, isFocused: $isTyping, stage: stage, isLocked: isSending,
+                                     rejection: rejection, onSubmit: verify)
                         .padding(.top, 26)
                     AccountReply(message: reply).padding(.top, 12).id(Part.reply)
                     if canRetry {
@@ -58,12 +58,9 @@ struct CodeEntryView: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
             // The keyboard leaves little room in landscape or with very large text.
-            .onChange(of: reply) { _, reply in
-                guard reply != nil else { return }
-                Task {
-                    try? await Task.sleep(for: .seconds(0.4))
-                    revealReply(in: scroll)
-                }
+            .task(id: reply) {
+                do { try await Task.sleep(for: .seconds(0.4)) } catch { return }
+                revealReply(in: scroll)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 revealReply(in: scroll)
@@ -77,6 +74,11 @@ struct CodeEntryView: View {
             guard stage == .entering, !code.isEmpty || canRetry else { return }
             withAnimation(replyAnimation) { reply = nil; canRetry = false }
             if code.count == SignInCode.length { verify() }
+        }
+        .onChange(of: requests.sent[email]) {
+            code = ""
+            say(.hint("New code sent. Only the newest one works.", strong: "New code sent."))
+            isTyping = true
         }
         .task {
             // Let the push finish, or VoiceOver stays on the back button.
@@ -112,10 +114,10 @@ struct CodeEntryView: View {
     }
 
     private var resend: some View {
-        TimelineView(.periodic(from: sent?.date ?? .now, by: 1)) { tick in
-            let seconds = sent.map { $0.address == email ? $0.secondsLeft(at: tick.date) : 0 } ?? 0
-            if resending || seconds > 0 {
-                Text(resending ? "Sending…" : "Send a new code in \(seconds)s")
+        TimelineView(.periodic(from: requests.sent[email] ?? .now, by: 1)) { tick in
+            let seconds = requests.secondsLeft(for: email, at: tick.date)
+            if isSending || seconds > 0 {
+                Text(isSending ? "Sending…" : "Send a new code in \(seconds)s")
                     .font(.body.monospacedDigit()).foregroundStyle(theme.placeholderInk(contrast))
                     .frame(minHeight: 44, alignment: .leading)
             } else {
@@ -124,6 +126,10 @@ struct CodeEntryView: View {
         }
     }
 
+    /// The next code makes the last one useless, so nothing is typed or checked until it is on its way.
+    /// If it can't be sent, the digits are still there.
+    private var isSending: Bool { requests.isSending(to: email) }
+
     private var replyAnimation: Animation { AccountReply.animation(reduceMotion: reduceMotion) }
 
     private func say(_ message: AccountMessage?) {
@@ -131,26 +137,15 @@ struct CodeEntryView: View {
     }
 
     private func requestAnother() {
-        guard !resending, stage == .entering else { return }
-        resending = true
+        guard !isSending, stage == .entering else { return }
         Task {
-            defer { resending = false }
-            do {
-                try await store.requestCode(email: email)
-                sent = SentCode(address: email, date: .now)
-                // A code can be on its way to the service already. Let that answer speak for itself.
-                guard stage == .entering else { return }
-                code = ""
-                say(.hint("New code sent. Only the newest one works.", strong: "New code sent."))
-                isTyping = true
-            } catch {
-                if stage == .entering { say(.problem(error.localizedDescription)) }
-            }
+            do { try await requests.send(to: email, through: store) }
+            catch { say(.problem(error.localizedDescription)) }
         }
     }
 
     private func verify() {
-        guard stage == .entering, code.count == SignInCode.length else { return }
+        guard stage == .entering, !isSending, code.count == SignInCode.length else { return }
         let attempt = code
         // A quick answer would make the checking bar flicker.
         let earliest = ContinuousClock.now + .seconds(0.4)

@@ -1,12 +1,28 @@
 import SwiftUI
 
-/// The last code request, so coming back to the same address picks up its countdown.
-struct SentCode: Equatable {
-    static let cooldown: TimeInterval = 60
-    let address: String
-    let date: Date
+/// The codes asked for since Welcome appeared, by normalized address. The service refuses a second
+/// request for an address within a minute, so a request that has started always finishes and counts,
+/// even when nobody is waiting for it any more.
+@MainActor @Observable final class CodeRequests {
+    private(set) var sent: [String: Date] = [:]
+    private var pending: [String: Task<Void, Error>] = [:]
 
-    func secondsLeft(at now: Date) -> Int { max(0, Int(ceil(Self.cooldown - now.timeIntervalSince(date)))) }
+    func isSending(to address: String) -> Bool { pending[address] != nil }
+
+    func secondsLeft(for address: String, at now: Date) -> Int {
+        sent[address].map { max(0, Int(ceil(60 - now.timeIntervalSince($0)))) } ?? 0
+    }
+
+    /// Asking while a request is on its way waits for that one.
+    func send(to address: String, through store: ClubStore) async throws {
+        let request = pending[address] ?? Task {
+            defer { pending[address] = nil }
+            try await store.requestCode(email: address)
+            sent[address] = .now
+        }
+        pending[address] = request
+        try await request.value
+    }
 }
 
 struct WelcomeView: View {
@@ -18,14 +34,17 @@ struct WelcomeView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 41
     let sampleInvitation: Bool
     var alumniInvitation = false
+    var isInvited = false
+    /// Nil until the club's name is known.
     var invitedClubName: String?
 
     @State private var email = ""
     @State private var problem: AccountMessage?
     /// The address the reply describes. It trails `email` until typing pauses.
     @State private var settledEmail = ""
-    @State private var request: Task<Void, Never>?
-    @State private var sent: SentCode?
+    @State private var requests = CodeRequests()
+    /// The address whose answer may still open Code or show an error.
+    @State private var awaited: String?
     @State private var codeAddress: String?
     @State private var changingAddress = false
     @FocusState private var typing: Bool
@@ -49,7 +68,7 @@ struct WelcomeView: View {
             .background(theme.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $codeAddress) { address in
-                CodeEntryView(email: address, sent: $sent) {
+                CodeEntryView(email: address, requests: requests) {
                     changingAddress = true
                     codeAddress = nil
                 }
@@ -61,9 +80,7 @@ struct WelcomeView: View {
             }
         }
         .onChange(of: email) {
-            // Editing the address means the code on its way there is no longer wanted.
-            request?.cancel()
-            request = nil
+            awaited = nil
             withAnimation(replyAnimation) { problem = nil }
         }
         .task(id: email) {
@@ -156,12 +173,12 @@ struct WelcomeView: View {
 
     private var actions: some View {
         VStack(alignment: .leading, spacing: 10) {
-            AccountAction("Email me a code", busyTitle: request == nil ? nil : "Sending…", action: send)
+            AccountAction("Email me a code", busyTitle: awaited == nil ? nil : "Sending…", action: send)
                 .accessibilityIdentifier("account-send-code")
             ZStack(alignment: .leading) {
                 if let address {
                     AccountTextAction("I already have a code") {
-                        guard request == nil else { return }
+                        guard awaited == nil else { return }
                         email = address
                         codeAddress = address
                     }
@@ -187,8 +204,9 @@ struct WelcomeView: View {
     // MARK: Copy
 
     private var title: String {
-        guard let invitedClubName else { return "Find your\npeople at USC." }
-        return alumniInvitation ? "Welcome back\nto \(invitedClubName)." : "Join \(invitedClubName)."
+        guard isInvited else { return "Find your\npeople at USC." }
+        let club = invitedClubName ?? "your club"
+        return alumniInvitation ? "Welcome back\nto \(club)." : "Join \(club)."
     }
 
     private var reply: AccountMessage {
@@ -223,7 +241,7 @@ struct WelcomeView: View {
     private var focusAnimation: Animation { reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35) }
 
     private func send() {
-        guard request == nil else { return }
+        guard awaited == nil else { return }
         guard let address else {
             typing = true
             let nothing = email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -232,22 +250,22 @@ struct WelcomeView: View {
             }
             return
         }
-        // The service refuses a second request within a minute. The first code is still good.
-        if let sent, sent.address == address, sent.secondsLeft(at: .now) > 0 {
+        // The code from less than a minute ago is still good.
+        if requests.secondsLeft(for: address, at: .now) > 0 {
             codeAddress = address
             return
         }
         withAnimation(replyAnimation) { problem = nil }
-        request = Task {
+        awaited = address
+        Task {
             do {
-                try await store.requestCode(email: address)
-                sent = SentCode(address: address, date: .now)
-                guard !Task.isCancelled else { return }
-                request = nil
+                try await requests.send(to: address, through: store)
+                guard awaited == address else { return }
+                awaited = nil
                 codeAddress = address
             } catch {
-                guard !Task.isCancelled else { return }
-                request = nil
+                guard awaited == address else { return }
+                awaited = nil
                 withAnimation(replyAnimation) { problem = .problem(error.localizedDescription) }
             }
         }

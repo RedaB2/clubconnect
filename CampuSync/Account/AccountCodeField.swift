@@ -4,14 +4,18 @@ enum SignInCode {
     static let length = 6
 
     /// Finds the code in typed, pasted or autofilled text. A whole message may hold other numbers,
-    /// such as how many minutes the code lasts, so a run of exactly six digits wins.
+    /// such as a date or how many minutes the code lasts. Six digits in a row win, then six with
+    /// spaces or hyphens between them. Anything shorter only counts when there are no words around it.
     static func digits(in text: String) -> String {
         // Arabic and Persian number pads type their own digits.
         let western = String(text.map { character in
             character.wholeNumberValue.flatMap { (0...9).contains($0) ? Character(String($0)) : nil } ?? character
         })
-        let whole = western.range(of: #"(?<![0-9])[0-9](?:[\s-]?[0-9]){5}(?![0-9])"#, options: .regularExpression)
-        return String((whole.map { western[$0] } ?? western[...]).filter { ("0"..."9").contains($0) }.prefix(length))
+        let patterns = [#"(?<![0-9])[0-9]{6}(?![0-9])"#,
+                        #"(?<![0-9])(?<![0-9][\h-])[0-9](?:[\h-]?[0-9]){5}(?![\h-]?[0-9])"#,
+                        #"^[\s-]*(?:[0-9][\s-]*){1,5}$"#]
+        let match = patterns.lazy.compactMap { western.range(of: $0, options: .regularExpression) }.first
+        return match.map { western[$0].filter { ("0"..."9").contains($0) } } ?? ""
     }
 }
 
@@ -31,6 +35,7 @@ struct AccountCodeField: View {
     @Binding var code: String
     @Binding var isFocused: Bool
     let stage: Stage
+    let isLocked: Bool
     let rejection: Rejection?
     let onSubmit: () -> Void
 
@@ -97,14 +102,18 @@ struct AccountCodeField: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .overlay {
-            CodeInput(code: $code, isFocused: $isFocused, isEditable: stage == .entering, onSubmit: onSubmit)
+            CodeInput(code: $code, isFocused: $isFocused, isEditable: stage == .entering && !isLocked, onSubmit: onSubmit)
                 .accessibilityHidden(stage == .verified)
         }
         .frame(height: folded ? tileSide : cellHeight)
         .onChange(of: code) { old, new in
             landedCount = old.count
             lastInput = .now
-            if !new.isEmpty { clearedRejection = rejection?.id }
+            // The next digit is on its way, so the refused ones stop shaking at once.
+            if !new.isEmpty, clearedRejection != rejection?.id {
+                clearedRejection = rejection?.id
+                shakes = 0
+            }
         }
         .onChange(of: stage) { _, stage in move(to: stage) }
         .task(id: rejection?.id) { await shakeOff() }
@@ -202,6 +211,7 @@ struct AccountCodeField: View {
         defer { clearedRejection = rejection.id }
         do {
             try await Task.sleep(for: .seconds(0.3))
+            guard clearedRejection != rejection.id else { return }
             withAnimation(.linear(duration: 0.36)) { shakes += 3 }
             try await Task.sleep(for: .seconds(0.38))
         } catch {}
