@@ -1,0 +1,134 @@
+import Foundation
+import Network
+import XCTest
+
+/// A stand-in for the shared service on this Mac, so a test can sign in, go offline and come back.
+/// Everyone in it is fictional.
+final class LoopbackService: @unchecked Sendable {
+    struct Account { let email: String; let id: String; let name: String; var pass: String? }
+    static let otherClub = "b2000000-0000-4000-8000-000000000001"
+    static let recipientCount = 215
+
+    var account: Account
+    private let queue = DispatchQueue(label: "loopback-service")
+    private var listener: NWListener?
+    private var requests: [(name: String, body: [String: Any])] = []
+    private var refused: Set<String> = []
+    private(set) var port: UInt16 = 0
+    var url: String { "http://127.0.0.1:\(port)" }
+
+    init(account: Account) { self.account = account }
+
+    func start() throws {
+        let listener = try NWListener(using: .tcp, on: port == 0 ? .any : NWEndpoint.Port(rawValue: port)!)
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.newConnectionHandler = { [weak self] connection in
+            guard let self else { return }
+            connection.start(queue: queue)
+            receive(connection, Data())
+        }
+        listener.start(queue: queue)
+        guard ready.wait(timeout: .now() + 5) == .success, let assigned = listener.port else { throw URLError(.cannotConnectToHost) }
+        port = assigned.rawValue
+        self.listener = listener
+    }
+
+    /// The app now finds nothing at this address.
+    func stop() {
+        listener?.cancel()
+        listener = nil
+    }
+
+    func refuse(_ name: String) { queue.sync { _ = refused.insert(name) } }
+    func calls(_ name: String) -> [[String: Any]] { queue.sync { requests.filter { $0.name == name }.map(\.body) } }
+
+    private func receive(_ connection: NWConnection, _ received: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, done, error in
+            guard let self, error == nil else { return connection.cancel() }
+            let bytes = received + (data ?? Data())
+            guard let split = bytes.range(of: Data("\r\n\r\n".utf8)) else {
+                return done ? connection.cancel() : receive(connection, bytes)
+            }
+            let head = String(decoding: bytes[..<split.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+            let length = head.first { $0.lowercased().hasPrefix("content-length:") }
+                .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
+            let body = bytes[split.upperBound...]
+            guard body.count >= length else { return done ? connection.cancel() : receive(connection, bytes) }
+            let path = head[0].split(separator: " ")[1].split(separator: "?")[0]
+            let name = String(path.split(separator: "/").last ?? "")
+            let input = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+            requests.append((name, input))
+            let (status, reply) = respond(to: name, input)
+            let content = try! JSONSerialization.data(withJSONObject: reply, options: .fragmentsAllowed)
+            let headers = "HTTP/1.1 \(status) Reply\r\nContent-Type: application/json\r\nContent-Length: \(content.count)\r\nConnection: close\r\n\r\n"
+            connection.send(content: Data(headers.utf8) + content, completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
+
+    private func respond(to name: String, _ input: [String: Any]) -> (Int, Any) {
+        if refused.contains(name) { return (403, ["code": "42501", "message": "Not available to this account."]) }
+        switch name {
+        case "verify", "token":
+            return (200, ["access_token": "fixture", "refresh_token": "fixture", "expires_in": 3600,
+                          "user": ["email": account.email, "email_confirmed_at": "2026-01-01T00:00:00Z",
+                                   "app_metadata": ["provider": "email"]]])
+        case "club_catalog":
+            return (200, [("menasa", "MENASA"), (Self.otherClub, "Rooftop Astronomy")].map {
+                ["club": club($0.0, $0.1), "joined": true, "isAdmin": false, "canJoin": true]
+            })
+        case "snapshot":
+            let id = input["c"] as? String ?? "menasa"
+            return (200, ["club": club(id, id == "menasa" ? "MENASA" : "Rooftop Astronomy"), "events": [], "tickets": [],
+                          "members": academic([person(account.id, account.name), person("c0000000-0000-4000-8000-00000000ffff", "Mina Saab")]),
+                          "myID": account.id, "isAdmin": false, "role": "member"])
+        case "my_member_pass":
+            guard let pass = account.pass else { return (500, ["message": "Unavailable"]) }
+            return (200, ["code": pass, "name": account.name])
+        case "message_recipient_page":
+            let search = (input["search"] as? String ?? "").lowercased()
+            let everyone = (1...Self.recipientCount).map {
+                person(String(format: "c0000000-0000-4000-8000-%012d", $0), String(format: "Stargazer %03d", $0))
+            }.filter { search.isEmpty || $0["name"]!.lowercased().contains(search) }
+            let start = everyone.firstIndex { $0["id"] == input["after_id"] as? String }.map { $0 + 1 } ?? 0
+            return (200, ["total": everyone.count, "members": academic(Array(everyone[start...].prefix(40)))])
+        case "account_message_inbox", "community_chat_previews": return (200, [])
+        default: return (404, ["message": "Not part of this fixture."])
+        }
+    }
+
+    private func club(_ id: String, _ name: String) -> [String: String] {
+        ["id": id, "name": name, "fullName": name, "about": "", "accentHex": "#974A30"]
+    }
+    private func person(_ id: String, _ name: String) -> [String: String] { ["id": id, "name": name] }
+    private func academic(_ people: [[String: String]]) -> [[String: Any]] {
+        let year = Calendar.current.component(.year, from: .now) + 2
+        return people.map {
+            ["id": $0["id"]!, "name": $0["name"]!, "kind": "student", "major": "", "interests": [], "experience": "", "bio": "",
+             "graduationTerm": "spring", "graduationYear": year, "classStanding": "junior"]
+        }
+    }
+}
+
+extension XCUIApplication {
+    @MainActor func signIn(to service: LoopbackService) {
+        launchEnvironment["CAMPUSYNC_LOCAL_API_URL"] = service.url
+        launchArguments = ["-CampuSyncFreshDemo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        launch()
+        let returning = buttons["returning-sign-in"]
+        XCTAssertTrue(returning.waitForExistence(timeout: 12))
+        returning.tap()
+        let address = textFields["account-email"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        address.tap()
+        address.typeText(service.account.email)
+        buttons["I already have a code"].tap()
+        let code = textFields["account-otp"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        code.tap()
+        code.typeText("123456")
+        buttons["Verify email"].tap()
+        XCTAssertTrue(buttons["home-member-pass"].firstMatch.waitForExistence(timeout: 12), debugDescription)
+        launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+    }
+}

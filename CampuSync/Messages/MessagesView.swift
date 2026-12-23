@@ -401,9 +401,11 @@ private struct RecipientPicker: View {
     let clubs: [Club]
     let select: (Member, Club) -> Void
     @State private var clubID: String
-    @State private var members: [Member] = []
-    @State private var loadedClubID: String?
+    @State private var directory: RecipientListing?
+    @State private var found: RecipientListing?
     @State private var problem: String?
+    @State private var attempt = 0
+    @State private var loadingMore: Request?
     @State private var query = ""
 
     init(clubs: [Club], initialClubID: String?, select: @escaping (Member, Club) -> Void) {
@@ -412,13 +414,24 @@ private struct RecipientPicker: View {
         _clubID = State(initialValue: initialClubID ?? clubs.first?.id ?? "")
     }
 
+    private struct Request: Equatable { let clubID: String; let search: String; let attempt: Int }
+    private var request: Request { Request(clubID: clubID, search: query.communityTrimmed, attempt: attempt) }
+
+    /// Matches among the people already loaded show immediately, until the full search answers.
+    private func shown(for request: Request) -> RecipientListing? {
+        if let found, found.clubID == request.clubID, request.search.hasPrefix(found.search) {
+            return request.search == found.search ? found : found.narrowed(to: request.search)
+        }
+        guard let directory, directory.clubID == request.clubID else { return nil }
+        return request.search.isEmpty ? directory : directory.narrowed(to: request.search)
+    }
+
     var body: some View {
         NavigationStack {
             let club = clubs.first { $0.id == clubID }
-            let search = query.communityTrimmed
-            let visible = members.filter {
-                $0.id != store.me.id && (search.isEmpty || $0.name.localizedStandardContains(search) || $0.major.localizedStandardContains(search))
-            }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            let current = request
+            let listing = shown(for: current)
+            let visible = listing?.members ?? []
             List {
                 if clubs.count > 1 {
                     Section {
@@ -426,23 +439,34 @@ private struct RecipientPicker: View {
                             .accessibilityIdentifier("message-recipient-club")
                     }.listRowBackground(theme.surface)
                 }
-                if loadedClubID != clubID {
-                    ProgressView("Loading members").listRowBackground(Color.clear)
-                } else if let problem {
-                    Text(problem).listRowBackground(theme.surface)
-                    Button("Try again") { Task { await loadMembers(in: clubID) } }
-                } else if visible.isEmpty {
-                    if search.isEmpty {
-                        ContentUnavailableView("No other members yet", systemImage: "person.2",
-                            description: Text("You can message other people once they join this club.")).listRowBackground(Color.clear)
-                    } else { ContentUnavailableView.search(text: search).listRowBackground(Color.clear) }
-                } else if let club {
+                if let club, !visible.isEmpty {
                     Section {
                         ForEach(visible) { member in
                             Button { select(member, club) } label: { DirectoryPersonRow(member: member) }
                                 .accessibilityLabel(member.name).listRowBackground(theme.surface)
+                                .onAppear {
+                                    if member.id == visible.suffix(12).first?.id { Task { await loadMore() } }
+                                }
                         }
-                    } header: { SocialSectionHeading(title: "\(club.name) members", count: visible.count) }
+                    } header: { SocialSectionHeading(title: "\(club.name) members", count: listing?.total ?? visible.count) }
+                }
+                if let problem {
+                    Text(problem).listRowBackground(theme.surface)
+                    Button("Try again") {
+                        self.problem = nil
+                        if listing?.isComplete == false, listing?.isPartial == false { Task { await loadMore() } } else { attempt += 1 }
+                    }
+                } else if visible.isEmpty, listing?.isPartial != false {
+                    ProgressView("Loading members").listRowBackground(Color.clear)
+                } else if visible.isEmpty {
+                    if current.search.isEmpty {
+                        ContentUnavailableView("No other members yet", systemImage: "person.2",
+                            description: Text("You can message other people once they join this club.")).listRowBackground(Color.clear)
+                    } else { ContentUnavailableView.search(text: current.search).listRowBackground(Color.clear) }
+                } else if listing?.isComplete == false {
+                    ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                        .accessibilityLabel("Loading more members")
+                        .task(id: listing?.position) { await loadMore() }
                 }
             }
             .listStyle(.insetGrouped)
@@ -451,29 +475,40 @@ private struct RecipientPicker: View {
             .navigationTitle("New message")
             .navigationBarTitleDisplayMode(.large)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: clubID) { await loadMembers(in: clubID) }
+            .task(id: current) { await load(current) }
         }
     }
 
-    private func loadMembers(in id: String) async {
-        loadedClubID = nil
+    private func load(_ current: Request) async {
         problem = nil
+        // Clearing the search returns to the pages that were already open.
+        if current.search.isEmpty { found = nil }
+        if let listing = shown(for: current), !listing.isPartial { return }
         do {
-            let fresh: [Member]
-            if store.isPreview { fresh = store.sampleMessageMembers(in: id) }
-            else if store.club.id == id { fresh = store.members }
-            else {
-                let data = try await store.rpc("message_recipients", body: JSONEncoder().encode(["c": id]))
-                fresh = try JSONDecoder().decode([Member].self, from: data)
-            }
-            try Task.checkCancellation()
-            guard id == clubID else { return }
-            members = fresh
-            loadedClubID = id
+            if !current.search.isEmpty, !store.hasFullRoster(of: current.clubID) { try await Task.sleep(for: .milliseconds(250)) }
+            let page = try await store.messageRecipients(in: current.clubID, matching: current.search)
+            guard current == request else { return }
+            let listing = RecipientListing(clubID: current.clubID, search: current.search, page: page)
+            if current.search.isEmpty { directory = listing } else { found = listing }
         } catch {
-            guard !Task.isCancelled, id == clubID else { return }
+            guard !Task.isCancelled, current == request else { return }
             problem = error.localizedDescription
-            loadedClubID = id
+        }
+    }
+
+    private func loadMore() async {
+        let current = request
+        guard loadingMore != current, problem == nil, var listing = shown(for: current), !listing.isPartial, !listing.isComplete else { return }
+        loadingMore = current
+        defer { if loadingMore == current { loadingMore = nil } }
+        do {
+            let page = try await store.messageRecipients(in: current.clubID, matching: current.search, after: listing.members.last)
+            guard current == request else { return }
+            listing.append(page)
+            if current.search.isEmpty { directory = listing } else { found = listing }
+        } catch {
+            guard !Task.isCancelled, current == request else { return }
+            problem = error.localizedDescription
         }
     }
 }

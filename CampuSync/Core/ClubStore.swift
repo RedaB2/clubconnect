@@ -102,6 +102,9 @@ final class ClubStore {
                 library.memberships[pilot.club.id]?.members[index].graduationTerm = term
             }
         }
+        if saved == nil, arguments.contains("-CampuSyncLargeSample") {
+            library.memberships[pilot.club.id]?.members += Member.longSampleRoster
+        }
         if saved == nil, arguments.contains("-CampuSyncEBoardMember") {
             library.memberships[pilot.club.id]?.sampleLeadership = SampleLeadership(ownerID: "demo-omar", adminIDs: [], eBoardIDs: [pilot.myID])
         }
