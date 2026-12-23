@@ -57,6 +57,14 @@ final class LoopbackService: @unchecked Sendable {
     func refuse(text: String) { queue.sync { refusedText = text } }
     /// Mina writes to the signed-in person.
     func receive(_ body: String) { queue.sync { direct.append(message(UUID().uuidString.lowercased(), from: Self.peer, to: account.id, body)) } }
+    func receiveInChat(_ body: String) {
+        queue.sync {
+            var entry = message(UUID().uuidString.lowercased(), from: Self.peer, to: nil, body)
+            entry["clubID"] = "menasa"
+            entry["senderName"] = "Mina Saab"
+            chat.append(entry)
+        }
+    }
     /// What the service stored, which can differ from what was sent to it.
     func stored(_ body: String) -> [[String: Any]] { queue.sync { (direct + chat).filter { $0["body"] as? String == body } } }
     /// Leaves requests with this name unanswered, like a very weak signal, until they are released.
@@ -143,7 +151,12 @@ final class LoopbackService: @unchecked Sendable {
             let end = all.firstIndex { $0["id"] as? String == input["cursor_id"] as? String } ?? all.endIndex
             return (200, Array(all[..<end].suffix(40)))
         case "read_messages":
-            for i in direct.indices where direct[i]["recipient"] as? String == account.id { direct[i]["readAt"] = timestamp() }
+            guard let last = direct.firstIndex(where: { $0["id"] as? String == input["through_id"] as? String }) else {
+                return (400, ["code": "22023", "message": "Conversation position is unavailable."])
+            }
+            for i in direct.indices[...last] where direct[i]["recipient"] as? String == account.id && direct[i]["readAt"] == nil {
+                direct[i]["readAt"] = timestamp()
+            }
             return (200, NSNull())
         case "account_message_inbox":
             guard let latest = direct.last, input["cursor_id"] as? String == nil else { return (200, []) }

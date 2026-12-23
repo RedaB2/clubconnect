@@ -6,7 +6,8 @@ struct MessageComposer: View {
     let recipientLabel: String
     var isCommunity = false
     let problem: String?
-    let retry: () -> Void
+    /// Nil when trying again can't help.
+    let retry: (() -> Void)?
     let send: () -> Void
 
     // Counts what is sent, without the spaces around it.
@@ -21,7 +22,7 @@ struct MessageComposer: View {
                 HStack {
                     Text(problem).font(.footnote)
                     Spacer()
-                    Button("Retry", action: retry)
+                    if let retry { Button("Retry", action: retry) }
                 }
             }
             HStack(alignment: .bottom, spacing: 3) {

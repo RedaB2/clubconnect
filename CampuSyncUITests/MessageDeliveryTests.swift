@@ -42,6 +42,48 @@ final class MessageDeliveryTests: XCTestCase {
         XCTAssertTrue(sent.label.hasSuffix("Sent"), sent.label)
     }
 
+    func testMessageBeingSentAgainCannotBeRemoved() {
+        openConversation()
+        let opened = Date.now
+        service.fail("send_message")
+        send("Too late to take back")
+        XCTAssertTrue(message("You, Too late to take back,").waitForExistence(timeout: 5))
+        // The conversation tries again less and less often. Between two of its attempts, only the app-wide one is running.
+        var updates = service.calls("message_history").count
+        waitUntil(75) {
+            let now = service.calls("message_history").count
+            defer { updates = now }
+            return now > updates && Date.now.timeIntervalSince(opened) > 25
+        }
+        Thread.sleep(forTimeInterval: 1)
+        service.recover()
+        service.hold("send_message")
+        let attempts = service.calls("send_message").count
+        waitUntil(25) { service.calls("send_message").count > attempts }
+        message("You, Too late to take back,").press(forDuration: 1)
+        XCTAssertFalse(app.buttons["Remove from outbox"].waitForExistence(timeout: 2), "It's already on its way")
+        service.release()
+        waitUntil { service.stored("Too late to take back").count == 1 }
+    }
+
+    func testRetryingAnotherProblemLeavesRefusedMessagesAlone() {
+        openConversation()
+        service.refuse(text: "Never arrives")
+        send("Never arrives")
+        waitUntil { message("You, Never arrives,").label.hasSuffix("Not sent") }
+        service.fail("message_history")
+        // Coming back updates the conversation right away.
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Unavailable"].waitForExistence(timeout: 8))
+        let attempts = service.calls("send_message").count
+        service.recover()
+        app.buttons["Retry"].tap()
+        XCTAssertTrue(app.staticTexts["Unavailable"].waitForNonExistence(timeout: 8))
+        XCTAssertEqual(service.calls("send_message").count, attempts)
+        XCTAssertTrue(message("You, Never arrives,").label.hasSuffix("Not sent"))
+    }
+
     func testRefusedChatMessageDoesNotHoldUpLaterOnes() {
         app.descendants(matching: .any)["community-chat-menasa"].firstMatch.tap()
         service.refuse(text: "Never arrives")
@@ -53,7 +95,9 @@ final class MessageDeliveryTests: XCTestCase {
 
     func testMessageToSomeoneWhoLeftStopsRetryingAndCanBeRemoved() {
         openConversation()
+        // The server also refuses to list a conversation with someone who is gone.
         service.refuse("send_message")
+        service.refuse("message_history")
         send("Are you still here?")
         checkRefused("You, Are you still here?,", operation: "send_message") {
             // The inbox has nothing for anyone to fix, so it doesn't show an error.
@@ -127,9 +171,12 @@ final class MessageDeliveryTests: XCTestCase {
         waitUntil { message(label).label.hasSuffix("Not sent") }
         let attempts = service.calls(operation).count
         meanwhile()
+        Thread.sleep(forTimeInterval: 2)
+        let updates = service.calls("message_history").count
         // Longer than the interval at which waiting messages are sent again.
         Thread.sleep(forTimeInterval: 25)
         XCTAssertEqual(service.calls(operation).count, attempts, "Sending it again unchanged can't succeed")
+        if operation == "send_message" { XCTAssertEqual(service.calls("message_history").count, updates, "Asking again can't bring them back") }
         message(label).press(forDuration: 1)
         let remove = app.buttons["Remove from outbox"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5), app.debugDescription)

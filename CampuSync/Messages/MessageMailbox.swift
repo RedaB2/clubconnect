@@ -238,7 +238,20 @@ struct MessageMailbox {
         try save(state)
     }
 
-    func removeFromOutbox(_ id: String) throws {
+    /// The sender gave up on this message. One that is on its way could still arrive.
+    func discard(_ id: String) throws {
+        guard !store.sendingMessages.contains(id) else { throw ClubFailure("This message is being sent.") }
+        try removeFromOutbox(id)
+        try removeFromChatOutbox(id)
+    }
+
+    private func sending<T: Decodable>(_ id: String, _ name: String, _ fields: [String: String], as type: T.Type) async throws {
+        store.sendingMessages.insert(id)
+        defer { store.sendingMessages.remove(id) }
+        let _: T = try await call(name, fields, as: type)
+    }
+
+    private func removeFromOutbox(_ id: String) throws {
         try checkScope()
         var state = try load()
         state.outgoing.removeAll { $0.id == id }
@@ -251,11 +264,12 @@ struct MessageMailbox {
     func deliverPending(to peer: String? = nil) async throws {
         var failedPeers = Set<String>()
         var firstError: Error?
-        for queued in try pending(peer) where !failedPeers.contains(queued.recipient) {
-            // It may have been removed, refused or delivered while an earlier message was on its way.
-            guard try refusals()[queued.id] == nil, try pending(peer).contains(where: { $0.id == queued.id }) else { continue }
+        // Look again after each one. Others may have been written, removed or refused in the meantime.
+        while let queued = try pending(peer).first(where: { try !failedPeers.contains($0.recipient) && refusals()[$0.id] == nil }) {
+            // Another screen is already sending it. That one continues with the rest of the conversation.
+            if store.sendingMessages.contains(queued.id) { failedPeers.insert(queued.recipient); continue }
             do {
-                let _: DirectMessage = try await call("send_message",
+                try await sending(queued.id, "send_message",
                     ["peer": queued.recipient, "message_id": queued.id, "content": queued.body], as: DirectMessage.self)
                 try removeFromOutbox(queued.id)
             } catch is CancellationError {
@@ -342,7 +356,7 @@ extension MessageMailbox {
         try save(state)
     }
 
-    func removeFromChatOutbox(_ id: String) throws {
+    private func removeFromChatOutbox(_ id: String) throws {
         try checkScope()
         var state = try load()
         state.outgoingChat?.removeAll { $0.id == id }
@@ -362,10 +376,10 @@ extension MessageMailbox {
     func deliverPendingChat() async throws {
         // Stop at the first failure to preserve the order in which messages were written.
         // A message the server refuses can never be sent, so the ones after it don't wait for it.
-        for queued in try pendingChat() {
-            guard try refusals()[queued.id] == nil, try pendingChat().contains(where: { $0.id == queued.id }) else { continue }
+        while let queued = try pendingChat().first(where: { try refusals()[$0.id] == nil }) {
+            if store.sendingMessages.contains(queued.id) { return }
             do {
-                let _: CommunityMessage = try await call("send_community_message",
+                try await sending(queued.id, "send_community_message",
                     ["content": queued.body, "message_id": queued.id], as: CommunityMessage.self)
                 try removeFromChatOutbox(queued.id)
             } catch where ClubStore.isRefusal(error) {

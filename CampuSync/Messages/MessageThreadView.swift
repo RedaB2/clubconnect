@@ -22,6 +22,8 @@ struct MessageThreadView: View {
     @State private var atBottom = true
     @State private var hasNewMessages = false
     @State private var onScreen = false
+    @State private var readThrough: String?
+    @State private var unavailable: String?
 
     var body: some View {
         ScrollViewReader { reader in
@@ -47,23 +49,25 @@ struct MessageThreadView: View {
                             bubble(message)
                         }.id(message.id)
                     }
-                    Color.clear.frame(height: 1).accessibilityHidden(true)
-                        .onAppear { atBottom = true; hasNewMessages = false }
-                        .onDisappear { atBottom = false }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 18)
                 .frame(maxWidth: 710)
                 .frame(maxWidth: .infinity)
+                .tracksEnd($atBottom, stay: showNewest) {
+                    hasNewMessages = false
+                    // If this fails, the next update tries again.
+                    Task { try? await markRead() }
+                }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.canvas)
             .startsAtNewestMessage()
             .scrolls(reader, to: $scrollTarget)
-            .offersNewMessages($hasNewMessages) { scrollTarget = rows.last.map { .init(id: $0.id) } }
+            .offersNewMessages($hasNewMessages, show: showNewest)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem ?? queue.lazy.compactMap { refusals[$0.id] }.first,
-                            retry: retry, send: { Task { await send() } })
+            MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem ?? unavailable ?? refusal,
+                            retry: problem == nil && unavailable != nil ? nil : retry, send: { Task { await send() } })
         }
         .navigationTitle(member.name)
         .modifier(ThreadClubSubtitle(memberName: member.name, clubName: club.name))
@@ -72,8 +76,9 @@ struct MessageThreadView: View {
             onScreen = true
             if draft.isEmpty { draft = MessageMailbox(store, clubID: club.id).draft(for: member.id) }
         }
-        .onDisappear { onScreen = false; MessageMailbox(store, clubID: club.id).saveDraft(draft, for: member.id) }
-        .onChange(of: scene) { _, phase in if phase != .active { MessageMailbox(store, clubID: club.id).saveDraft(draft, for: member.id) } }
+        .onDisappear { onScreen = false }
+        // Rotating a large iPhone replaces this view, so the draft is saved as it is written.
+        .onChange(of: draft) { _, text in MessageMailbox(store, clubID: club.id).saveDraft(text, for: member.id) }
         .toolbar(width == .compact ? .hidden : .automatic, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -93,6 +98,7 @@ struct MessageThreadView: View {
         }
         .task(id: "\(club.id)/\(store.me.id)/\(member.id)/\(scene == .active)") {
             guard scene == .active else { return }
+            unavailable = nil
             await MessageLiveUpdates(store: store, club: club.id).listen {
                 await refresh()
                 await refreshInbox?()
@@ -113,11 +119,11 @@ struct MessageThreadView: View {
         let status = refused ? "Not sent" : waiting ? "Queued" : (mine && message.id == messages.last?.id ? (message.readAt == nil ? "Sent" : "Read") : "")
         return MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, status: status)
             .contextMenu {
-                if refused || (waiting && !updating && problem != nil) {
+                if refused || (waiting && !updating && problem != nil && !store.sendingMessages.contains(message.id)) {
                     Button("Remove from outbox", role: .destructive) {
                         do {
                             let mailbox = MessageMailbox(store, clubID: club.id)
-                            try mailbox.removeFromOutbox(message.id)
+                            try mailbox.discard(message.id)
                             queue = try mailbox.pending(member.id)
                         } catch { problem = error.localizedDescription }
                     }
@@ -141,9 +147,22 @@ struct MessageThreadView: View {
         } catch { problem = error.localizedDescription }
     }
 
+    private func showNewest() { scrollTarget = rows.last.map { .init(id: $0.id) } }
+
+    /// Why a message of yours wasn't sent, shown when nothing else is wrong.
+    private var refusal: String? { queue.lazy.compactMap { refusals[$0.id] }.first }
+
     private func retry() {
-        do { try MessageMailbox(store, clubID: club.id).retryRefused(queue.map(\.id)) } catch { problem = error.localizedDescription }
-        Task { await refresh() }
+        // Only the messages this error is about. Another problem doesn't change what the server refused.
+        if problem == nil, let refusal {
+            do { try MessageMailbox(store, clubID: club.id).retryRefused(queue.filter { refusals[$0.id] == refusal }.map(\.id)) }
+            catch { problem = error.localizedDescription }
+        }
+        Task {
+            await refresh()
+            // The inbox shows the same problem.
+            await refreshInbox?()
+        }
     }
 
     private func refresh() async {
@@ -152,6 +171,7 @@ struct MessageThreadView: View {
         defer { loading = false; finishLoading() }
         let mailbox = MessageMailbox(store, clubID: club.id)
         do {
+            let shown = Set(rows.map(\.id))
             queue = try mailbox.pending(member.id)
             var deliveryProblem: String?
             do { try await mailbox.deliverPending(to: member.id) }
@@ -159,9 +179,10 @@ struct MessageThreadView: View {
             catch { deliveryProblem = error.localizedDescription }
             // Say so before the history arrives. Someone who left the club has none.
             refusals = try mailbox.refusals()
+            guard unavailable == nil else { return }
             let page = try await mailbox.history(member.id)
             try Task.checkCancellation()
-            let firstLoad = messages.isEmpty, known = Set(rows.map(\.id))
+            let firstLoad = messages.isEmpty, known = shown.union(rows.map(\.id)), oldest = messages.first?.sentAt ?? .distantPast
             let pageIDs = Set(page.map(\.id))
             if messages.count >= 40, messages.contains(where: { pageIDs.contains($0.id) }) {
                 messages = messages.filter { !pageIDs.contains($0.id) } + page
@@ -170,19 +191,33 @@ struct MessageThreadView: View {
                 older = page.count == 40
             }
             queue = try mailbox.pending(member.id)
-            // An unsent message of yours can stay last, below anything that arrives.
-            if let last = rows.last, let newest = page.last, !known.contains(newest.id) {
+            // Your own delayed or unsent messages can come after something new.
+            if let last = rows.last, page.contains(where: { !known.contains($0.id) && $0.sentAt > oldest }) {
                 // Don't pull someone away from the history they're reading.
                 if atBottom || firstLoad { scrollTarget = .init(id: last.id) } else { hasNewMessages = true }
             }
-            // An update that began here can finish after the conversation closed or the app went to the background.
-            if onScreen, UIApplication.shared.applicationState == .active,
-               let last = page.last(where: { $0.recipient == mailbox.me && $0.readAt == nil }) {
-                try await mailbox.markRead(member.id, through: last)
-            }
             problem = deliveryProblem
+            try await markRead()
         } catch is CancellationError { return }
-        catch { if !Task.isCancelled { problem = error.localizedDescription } }
+        catch where ClubStore.isRefusal(error) {
+            // This person is no longer in the club. Ask again only when the conversation is next opened.
+            unavailable = error.localizedDescription
+            problem = nil
+        } catch { if !Task.isCancelled { problem = error.localizedDescription } }
+    }
+
+    /// Only for messages someone can see: at the end of an open conversation, with the app in front.
+    /// An update that began here can finish after the conversation closed or the app went to the background.
+    private func markRead() async throws {
+        guard onScreen, atBottom, UIApplication.shared.applicationState == .active,
+              let last = messages.last(where: { $0.recipient == store.me.id && $0.readAt == nil }), last.id != readThrough else { return }
+        let previous = readThrough
+        readThrough = last.id
+        do { try await MessageMailbox(store, clubID: club.id).markRead(member.id, through: last) }
+        catch {
+            readThrough = previous
+            throw error
+        }
     }
 
     private func finishLoading() {

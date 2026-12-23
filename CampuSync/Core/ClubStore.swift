@@ -10,6 +10,8 @@ final class ClubStore {
     var notice: String?
     /// Hides deleted polls and announcements at once, even if a refresh that started earlier still returns them.
     var deletedPosts: Set<String> = []
+    /// IDs of messages on their way to the server, whichever screen is sending them.
+    var sendingMessages: Set<String> = []
     var showAccountDeleted = false
     var suggestedName = ""
     private(set) var alumniProfile: Member?

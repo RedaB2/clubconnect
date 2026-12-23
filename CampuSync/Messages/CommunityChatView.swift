@@ -53,29 +53,26 @@ struct CommunityChatView: View {
                             bubble(message)
                         }.id(message.id)
                     }
-                    Color.clear.frame(height: 1).accessibilityHidden(true)
-                        .onAppear { atBottom = true; hasNewMessages = false }
-                        .onDisappear { atBottom = false }
                 }
                 .padding(18).frame(maxWidth: 710).frame(maxWidth: .infinity)
+                .tracksEnd($atBottom, stay: showNewest) { hasNewMessages = false }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.canvas)
             .startsAtNewestMessage()
             .scrolls(reader, to: $scrollTarget)
-            .offersNewMessages($hasNewMessages) { scrollTarget = rows.last.map { .init(id: $0.id) } }
+            .offersNewMessages($hasNewMessages, show: showNewest)
             .refreshable { await refresh() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposer(draft: $draft, recipientLabel: "Message everyone in \(club.name)", isCommunity: true,
-                            problem: problem ?? queue.lazy.compactMap { refusals[$0.id] }.first, retry: retry, send: send)
+                            problem: problem ?? refusal, retry: retry, send: send)
         }
         .navigationTitle(club.name)
         .modifier(ThreadClubSubtitle(memberName: club.name, clubName: "Community chat"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { if draft.isEmpty { draft = mailbox.draft(for: MessageMailbox.communityDraft) } }
-        .onDisappear { mailbox.saveDraft(draft, for: MessageMailbox.communityDraft) }
-        .onChange(of: scene) { _, phase in if phase != .active { mailbox.saveDraft(draft, for: MessageMailbox.communityDraft) } }
+        .onChange(of: draft) { _, text in mailbox.saveDraft(text, for: MessageMailbox.communityDraft) }
         .toolbar(width == .compact ? .hidden : .automatic, for: .tabBar)
         .task(id: scene == .active) {
             guard scene == .active else { return }
@@ -96,10 +93,10 @@ struct CommunityChatView: View {
                 if !message.isRemoved {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
                     if !waiting { actions }
-                    else if refused || (!updating && problem != nil) {
+                    else if refused || (!updating && problem != nil && !store.sendingMessages.contains(message.id)) {
                         Button("Remove from outbox", role: .destructive) {
                             do {
-                                try mailbox.removeFromChatOutbox(message.id)
+                                try mailbox.discard(message.id)
                                 queue = try mailbox.pendingChat()
                             } catch { problem = error.localizedDescription }
                         }
@@ -134,8 +131,17 @@ struct CommunityChatView: View {
         } catch { problem = error.localizedDescription }
     }
 
+    private func showNewest() { scrollTarget = rows.last.map { .init(id: $0.id) } }
+
+    /// Why a message of yours wasn't sent, shown when nothing else is wrong.
+    private var refusal: String? { queue.lazy.compactMap { refusals[$0.id] }.first }
+
     private func retry() {
-        do { try mailbox.retryRefused(queue.map(\.id)) } catch { problem = error.localizedDescription }
+        // Only the messages this error is about. Another problem doesn't change what the server refused.
+        if problem == nil, let refusal {
+            do { try mailbox.retryRefused(queue.filter { refusals[$0.id] == refusal }.map(\.id)) }
+            catch { problem = error.localizedDescription }
+        }
         Task { await refresh() }
     }
 
@@ -145,6 +151,7 @@ struct CommunityChatView: View {
         defer { loading = false; finishUpdating() }
         let mailbox = mailbox
         do {
+            let shown = Set(rows.map(\.id))
             queue = try mailbox.pendingChat()
             var deliveryProblem: String?
             do { try await mailbox.deliverPendingChat() }
@@ -162,12 +169,12 @@ struct CommunityChatView: View {
                 more = earlier.count == 40
             }
             try Task.checkCancellation()
-            let firstLoad = messages.isEmpty, known = Set(rows.map(\.id))
+            let firstLoad = messages.isEmpty, known = shown.union(rows.map(\.id)), oldest = messages.first?.sentAt ?? .distantPast
             messages = page
             hasEarlier = more
             queue = try mailbox.pendingChat()
-            // An unsent message of yours can stay last, below anything that arrives.
-            if let last = rows.last, let newest = page.last, !known.contains(newest.id) {
+            // Your own delayed or unsent messages can come after something new.
+            if let last = rows.last, page.contains(where: { !known.contains($0.id) && $0.sentAt > oldest }) {
                 // Don't pull someone away from the history they're reading.
                 if atBottom || firstLoad { scrollTarget = .init(id: last.id) } else { hasNewMessages = true }
             }
