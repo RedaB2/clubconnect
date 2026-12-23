@@ -724,6 +724,12 @@ final class ClubStore {
         return data
     }
 
+    /// The server read the message and turned it down, so sending it again unchanged can't succeed.
+    static func isRefusal(_ error: Error) -> Bool {
+        guard let code = (error as? ServerError)?.code else { return false }
+        return code == "42501" || code.hasPrefix("22") || code.hasPrefix("23")
+    }
+
     private struct ServerError: Decodable, LocalizedError {
         let code: String?
         let message: String?

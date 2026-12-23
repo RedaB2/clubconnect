@@ -12,6 +12,7 @@ struct CommunityChatView: View {
     @State private var loading = true
     @State private var loadingEarlier = false
     @State private var queue: [CommunityMessage] = []
+    @State private var refusals: [String: String] = [:]
     @State private var draft = ""
     @State private var updating = false
     @State private var needsRefresh = false
@@ -62,20 +63,12 @@ struct CommunityChatView: View {
             .background(theme.canvas)
             .startsAtNewestMessage()
             .scrolls(reader, to: $scrollTarget)
-            .overlay(alignment: .bottom) {
-                if hasNewMessages {
-                    Button("New messages", systemImage: "arrow.down") {
-                        hasNewMessages = false
-                        scrollTarget = rows.last.map { .init(id: $0.id) }
-                    }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.bottom, 8)
-                }
-            }
+            .offersNewMessages($hasNewMessages) { scrollTarget = rows.last.map { .init(id: $0.id) } }
             .refreshable { await refresh() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             MessageComposer(draft: $draft, recipientLabel: "Message everyone in \(club.name)", isCommunity: true,
-                            problem: problem, retry: { Task { await refresh() } }, send: send)
+                            problem: problem ?? queue.lazy.compactMap { refusals[$0.id] }.first, retry: retry, send: send)
         }
         .navigationTitle(club.name)
         .modifier(ThreadClubSubtitle(memberName: club.name, clubName: "Community chat"))
@@ -88,7 +81,7 @@ struct CommunityChatView: View {
             guard scene == .active else { return }
             await MessageLiveUpdates(store: store, club: club.id, communityChat: true).listen {
                 await refresh()
-                return problem == nil && queue.isEmpty
+                return problem == nil && queue.allSatisfy { refusals[$0.id] != nil }
             }
         }
     }
@@ -96,13 +89,14 @@ struct CommunityChatView: View {
     private func bubble(_ message: CommunityMessage) -> some View {
         let mine = message.sender == store.me.id
         let waiting = queue.contains { $0.id == message.id }
-        let status = waiting ? "Queued" : ""
+        let refused = waiting && refusals[message.id] != nil
+        let status = refused ? "Not sent" : waiting ? "Queued" : ""
         return PostActions(post: ClubPost(message, mine: mine), onDelete: { removed(message.id, mine: mine) }) { actions in
             let menu = Group {
                 if !message.isRemoved {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
                     if !waiting { actions }
-                    else if !updating && problem != nil {
+                    else if refused || (!updating && problem != nil) {
                         Button("Remove from outbox", role: .destructive) {
                             do {
                                 try mailbox.removeFromChatOutbox(message.id)
@@ -116,7 +110,7 @@ struct CommunityChatView: View {
                           status: status, isRemoved: message.isRemoved, actions: menu)
                 .accessibilityElement(children: .combine)
                 .accessibilityActions { menu }
-                .accessibilityLabel("\(message.attributedText(mine: mine, separator: ", ")), \(message.sentAt.formatted())\(waiting ? ", Queued" : "")")
+                .accessibilityLabel("\(message.attributedText(mine: mine, separator: ", ")), \(message.sentAt.formatted())\(waiting ? ", " + status : "")")
         }
     }
 
@@ -140,6 +134,11 @@ struct CommunityChatView: View {
         } catch { problem = error.localizedDescription }
     }
 
+    private func retry() {
+        do { try mailbox.retryRefused(queue.map(\.id)) } catch { problem = error.localizedDescription }
+        Task { await refresh() }
+    }
+
     private func refresh() async {
         if updating { needsRefresh = true; return }
         updating = true
@@ -151,6 +150,8 @@ struct CommunityChatView: View {
             do { try await mailbox.deliverPendingChat() }
             catch is CancellationError { return }
             catch { deliveryProblem = error.localizedDescription }
+            // Say so before the history arrives, which can take longer or fail.
+            refusals = try mailbox.refusals()
             var page = try await mailbox.chatHistory()
             var more = page.count == 40
             // Fetch the earlier pages on screen again too, since any message in them may have been removed.
@@ -161,11 +162,12 @@ struct CommunityChatView: View {
                 more = earlier.count == 40
             }
             try Task.checkCancellation()
-            let firstLoad = messages.isEmpty, previousLast = rows.last?.id
+            let firstLoad = messages.isEmpty, known = Set(rows.map(\.id))
             messages = page
             hasEarlier = more
             queue = try mailbox.pendingChat()
-            if let last = rows.last, last.id != previousLast {
+            // An unsent message of yours can stay last, below anything that arrives.
+            if let last = rows.last, let newest = page.last, !known.contains(newest.id) {
                 // Don't pull someone away from the history they're reading.
                 if atBottom || firstLoad { scrollTarget = .init(id: last.id) } else { hasNewMessages = true }
             }

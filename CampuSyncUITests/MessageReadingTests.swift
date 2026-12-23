@@ -1,0 +1,117 @@
+import XCTest
+
+/// Receiving messages, against the stand-in service. Everyone here is fictional.
+@MainActor
+final class MessageReadingTests: XCTestCase {
+    private var service: LoopbackService!
+    private let app = XCUIApplication()
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        service = LoopbackService(account: .init(email: "first@usc.edu", id: "c1000000-0000-4000-8000-000000000001",
+                                                 name: "Rania Fares", pass: "0123456789ABCDEF"))
+        try service.start()
+    }
+
+    override func tearDown() async throws { service.stop() }
+
+    func testIncomingMessageLeavesYouInTheHistoryYouAreReading() {
+        for number in 1...30 { service.receive("Line \(number)") }
+        openConversation()
+        XCTAssertTrue(message("Mina Saab, Line 30,").waitForExistence(timeout: 5))
+        // An unsent message stays last, and shouldn't hide that something arrived above it.
+        service.refuse(text: "Never arrives")
+        let composer = app.descendants(matching: .any)["Message to Mina Saab"].firstMatch
+        composer.tap()
+        composer.typeText("Never arrives")
+        app.buttons["Send message"].tap()
+        waitUntil { message("You, Never arrives,").label.hasSuffix("Not sent") }
+        let reading = message("Mina Saab, Line 4,")
+        // The keyboard has scroll views of its own.
+        let conversation = app.scrollViews.containing(NSPredicate(format: "label BEGINSWITH 'Mina Saab, Line'")).firstMatch
+        for _ in 0..<10 where !(reading.exists && reading.isHittable) { conversation.swipeDown() }
+        XCTAssertTrue(reading.isHittable)
+
+        service.receive("Something new")
+        let jump = app.buttons["New messages"]
+        XCTAssertTrue(jump.waitForExistence(timeout: 40), app.debugDescription)
+        XCTAssertTrue(reading.isHittable, "The message being read stays on screen")
+        jump.tap()
+        let newest = message("Mina Saab, Something new,")
+        XCTAssertTrue(newest.waitForExistence(timeout: 5))
+        XCTAssertTrue(newest.isHittable)
+        XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
+    }
+
+    func testMessageArrivingAfterLeavingStaysUnread() {
+        service.receive("Hello")
+        openConversation()
+        waitUntil { service.calls("read_messages").count == 1 }
+        let composer = app.descendants(matching: .any)["Message to Mina Saab"].firstMatch
+        composer.tap()
+        composer.typeText("On my way")
+        // A weak signal: the conversation is still updating when it's closed.
+        service.hold("message_history")
+        let before = service.calls("message_history").count
+        waitUntil(40) { service.calls("message_history").count > before }
+        app.buttons["Send message"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.buttons["New message"].firstMatch.waitForExistence(timeout: 5))
+        waitUntil { service.stored("On my way").count == 1 }
+        Thread.sleep(forTimeInterval: 1)
+        service.receive("Not seen yet")
+        service.release()
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(service.calls("read_messages").count, 1, "Only an open conversation is marked as read")
+    }
+
+    func testSpacesAroundAMessageDoNotCountTowardTheLimit() {
+        app.signIn(to: service)
+        app.buttons["Messages"].firstMatch.tap()
+        app.buttons["New message"].firstMatch.tap()
+        app.buttons["Mina Saab"].tap()
+        let send = app.buttons["Send message"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        let composer = app.descendants(matching: .any)["Message to Mina Saab"].firstMatch
+        let body = String(repeating: "abcd ", count: 799) + "abcde"
+        XCTAssertEqual(body.count, 4000)
+        paste(body + String(repeating: "\n", count: 5), into: composer)
+        XCTAssertTrue(send.isEnabled, "4,000 characters once the blank lines are removed")
+        send.tap()
+        waitUntil { service.stored(body).count == 1 }
+
+        paste(body + "f", into: composer)
+        XCTAssertFalse(send.isEnabled)
+        XCTAssertTrue(app.staticTexts["Messages can contain up to 4,000 characters."].exists)
+    }
+
+    private func paste(_ text: String, into field: XCUIElement) {
+        UIPasteboard.general.string = text
+        field.tap()
+        field.press(forDuration: 1.2)
+        let paste = app.menuItems["Paste"].firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), app.debugDescription)
+        paste.tap()
+        waitUntil { (field.value as? String)?.contains("abcd") == true }
+    }
+
+    private func openConversation() {
+        app.signIn(to: service)
+        app.buttons["Messages"].firstMatch.tap()
+        let row = app.descendants(matching: .any)["conversation-menasa-" + LoopbackService.peer].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8), app.debugDescription)
+        row.tap()
+    }
+
+    private func message(_ prefix: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+    }
+
+    private func waitUntil(_ timeout: TimeInterval = 10, line: UInt = #line, _ condition: () -> Bool) {
+        let end = Date(timeIntervalSinceNow: timeout)
+        while !condition() {
+            guard Date.now < end else { return XCTFail("Timed out", line: line) }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+    }
+}

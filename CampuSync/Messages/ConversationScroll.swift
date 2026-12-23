@@ -15,6 +15,19 @@ extension View {
         }
     }
 
+    /// Offers the newest message to someone who is reading further up, instead of moving them.
+    func offersNewMessages(_ shown: Binding<Bool>, show: @escaping () -> Void) -> some View {
+        overlay(alignment: .bottom) {
+            if shown.wrappedValue {
+                Button("New messages", systemImage: "arrow.down") {
+                    shown.wrappedValue = false
+                    show()
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).padding(.bottom, 8)
+            }
+        }
+    }
+
     func scrolls(_ reader: ScrollViewProxy, to target: Binding<ConversationScrollTarget?>) -> some View {
         onChange(of: target.wrappedValue) { _, next in
             guard let next else { return }

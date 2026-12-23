@@ -11,6 +11,7 @@ struct MessageThreadView: View {
     @State private var showingProfile = false
     @State private var messages: [DirectMessage] = []
     @State private var queue: [DirectMessage] = []
+    @State private var refusals: [String: String] = [:]
     @State private var draft = ""
     @State private var older = false
     @State private var loading = true
@@ -18,6 +19,9 @@ struct MessageThreadView: View {
     @State private var needsRefresh = false
     @State private var problem: String?
     @State private var scrollTarget: ConversationScrollTarget?
+    @State private var atBottom = true
+    @State private var hasNewMessages = false
+    @State private var onScreen = false
 
     var body: some View {
         ScrollViewReader { reader in
@@ -43,6 +47,9 @@ struct MessageThreadView: View {
                             bubble(message)
                         }.id(message.id)
                     }
+                    Color.clear.frame(height: 1).accessibilityHidden(true)
+                        .onAppear { atBottom = true; hasNewMessages = false }
+                        .onDisappear { atBottom = false }
                 }
                 .padding(.horizontal, 18).padding(.vertical, 18)
                 .frame(maxWidth: 710)
@@ -52,16 +59,20 @@ struct MessageThreadView: View {
             .background(theme.canvas)
             .startsAtNewestMessage()
             .scrolls(reader, to: $scrollTarget)
+            .offersNewMessages($hasNewMessages) { scrollTarget = rows.last.map { .init(id: $0.id) } }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem,
-                            retry: { Task { await refresh() } }, send: { Task { await send() } })
+            MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem ?? queue.lazy.compactMap { refusals[$0.id] }.first,
+                            retry: retry, send: { Task { await send() } })
         }
         .navigationTitle(member.name)
         .modifier(ThreadClubSubtitle(memberName: member.name, clubName: club.name))
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { if draft.isEmpty { draft = MessageMailbox(store, clubID: club.id).draft(for: member.id) } }
-        .onDisappear { MessageMailbox(store, clubID: club.id).saveDraft(draft, for: member.id) }
+        .onAppear {
+            onScreen = true
+            if draft.isEmpty { draft = MessageMailbox(store, clubID: club.id).draft(for: member.id) }
+        }
+        .onDisappear { onScreen = false; MessageMailbox(store, clubID: club.id).saveDraft(draft, for: member.id) }
         .onChange(of: scene) { _, phase in if phase != .active { MessageMailbox(store, clubID: club.id).saveDraft(draft, for: member.id) } }
         .toolbar(width == .compact ? .hidden : .automatic, for: .tabBar)
         .toolbar {
@@ -85,7 +96,7 @@ struct MessageThreadView: View {
             await MessageLiveUpdates(store: store, club: club.id).listen {
                 await refresh()
                 await refreshInbox?()
-                return problem == nil && queue.isEmpty
+                return problem == nil && queue.allSatisfy { refusals[$0.id] != nil }
             }
         }
     }
@@ -98,10 +109,11 @@ struct MessageThreadView: View {
     private func bubble(_ message: DirectMessage) -> some View {
         let mine = message.sender == store.me.id
         let waiting = queue.contains { $0.id == message.id }
-        let status = waiting ? "Queued" : (mine && message.id == messages.last?.id ? (message.readAt == nil ? "Sent" : "Read") : "")
+        let refused = waiting && refusals[message.id] != nil
+        let status = refused ? "Not sent" : waiting ? "Queued" : (mine && message.id == messages.last?.id ? (message.readAt == nil ? "Sent" : "Read") : "")
         return MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, status: status)
             .contextMenu {
-                if waiting && !updating && problem != nil {
+                if refused || (waiting && !updating && problem != nil) {
                     Button("Remove from outbox", role: .destructive) {
                         do {
                             let mailbox = MessageMailbox(store, clubID: club.id)
@@ -122,10 +134,16 @@ struct MessageThreadView: View {
             try mailbox.enqueue(draft, to: member)
             draft = ""
             queue = try mailbox.pending(member.id)
+            atBottom = true
             scrollTarget = queue.last.map { .init(id: $0.id) }
             await refresh()
             await refreshInbox?()
         } catch { problem = error.localizedDescription }
+    }
+
+    private func retry() {
+        do { try MessageMailbox(store, clubID: club.id).retryRefused(queue.map(\.id)) } catch { problem = error.localizedDescription }
+        Task { await refresh() }
     }
 
     private func refresh() async {
@@ -139,9 +157,11 @@ struct MessageThreadView: View {
             do { try await mailbox.deliverPending(to: member.id) }
             catch is CancellationError { return }
             catch { deliveryProblem = error.localizedDescription }
+            // Say so before the history arrives. Someone who left the club has none.
+            refusals = try mailbox.refusals()
             let page = try await mailbox.history(member.id)
             try Task.checkCancellation()
-            let originalLast = messages.last?.id
+            let firstLoad = messages.isEmpty, known = Set(rows.map(\.id))
             let pageIDs = Set(page.map(\.id))
             if messages.count >= 40, messages.contains(where: { pageIDs.contains($0.id) }) {
                 messages = messages.filter { !pageIDs.contains($0.id) } + page
@@ -150,8 +170,14 @@ struct MessageThreadView: View {
                 older = page.count == 40
             }
             queue = try mailbox.pending(member.id)
-            if let last = page.last, originalLast != last.id { scrollTarget = .init(id: last.id) }
-            if let last = page.last(where: { $0.recipient == mailbox.me && $0.readAt == nil }) {
+            // An unsent message of yours can stay last, below anything that arrives.
+            if let last = rows.last, let newest = page.last, !known.contains(newest.id) {
+                // Don't pull someone away from the history they're reading.
+                if atBottom || firstLoad { scrollTarget = .init(id: last.id) } else { hasNewMessages = true }
+            }
+            // An update that began here can finish after the conversation closed or the app went to the background.
+            if onScreen, UIApplication.shared.applicationState == .active,
+               let last = page.last(where: { $0.recipient == mailbox.me && $0.readAt == nil }) {
                 try await mailbox.markRead(member.id, through: last)
             }
             problem = deliveryProblem
