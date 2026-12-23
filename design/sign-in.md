@@ -41,7 +41,7 @@ All colors come from `BrandTheme.application`. No red: an error is carried by ic
 
 | Text | Style |
 | --- | --- |
-| Welcome title | `BrandTypography.fixed`, 41 scaled with `.largeTitle`, at most 54, tracking -0.9 |
+| Welcome title | `BrandTypography.fixed`, 41 scaled with `.largeTitle`, at most 54, tracking -0.9. From iOS 26 its line height is 1.07, so two lines read as one shape |
 | Code and Profile titles | `BrandTypography.largeTitle` (34), tracking -0.6 |
 | Section heading | `BrandTypography.title3` |
 | Code digit | `BrandTypography.fixed`, 30 scaled with `.title`, at most 40 |
@@ -49,7 +49,7 @@ All colors come from `BrandTheme.application`. No red: an error is carried by ic
 | Button, text action | `.body.weight(.semibold)` |
 | Bubble | `.subheadline`; its lead sentence `.semibold` in `ink` |
 
-Spacing: title to field 20, field to bubble 8, bubble to button 20, button to secondary action 10. Radii: photo 28, profile card 22, cell 18, field and button 28 (a capsule at 56 pt that stays a rounded rectangle when the text grows). All continuous.
+Spacing: title to field 20, field to bubble 8, bubble to button 20, button to secondary action 10. Radii: photo 28, profile card 22, cell 18, field and button 28 (a capsule at 56 pt that stays a rounded rectangle when the text grows). Cards, cells and the photo are continuous. Fields and buttons are circular, so their ends are true half circles at 56 pt; a continuous corner of the same radius looks slightly flat there.
 
 ## Components
 
@@ -68,14 +68,14 @@ In this flow it is never dimmed. Tapping it early moves focus to whatever is mis
 
 ## Welcome
 
-Top to bottom: wordmark row (44 high, `AccountWordmark`), 5 pt, photo, 24 pt, title, field, reply, main button, secondary action, 12 pt above the safe area.
+Top to bottom: wordmark row (44 high, `AccountWordmark`), 5 pt, photo, title 24 pt below as you see it (10 pt of padding, the font’s own leading is the rest), field, reply, main button, secondary action, 12 pt above the safe area.
 
 **Photo.** `CampusWelcome` as an inset card. It takes the height the form leaves, from 160 to 420. Fill the frame and place the crop at 22% of the horizontal overflow and 40% of the vertical, which keeps three whole faces in view. Decorative, hidden from VoiceOver.
 
 **Field.** Placeholder "Your email". `.emailAddress` keyboard and content type, no capitalization or autocorrection, Go key submits.
 
 **Secondary action.** One slot, never two actions. It shows the sample community until the address is valid, then "I already have a code".
-- Sample: portraits of Noor, Omar and Lina at 32 pt, overlapping by 9 with a 2 pt `canvas` ring, 18 pt gap, then "Explore the sample community" in `ink`. They are the people you meet inside it.
+- Sample: portraits of Noor, Omar and Lina at 32 pt, overlapping by 9 with a 2 pt `canvas` ring, 11 pt gap, then "Explore the sample community" in `ink`. They are the people you meet inside it.
 
 **Copy**
 
@@ -96,13 +96,15 @@ Top to bottom: wordmark row (44 high, `AccountWordmark`), 5 pt, photo, 24 pt, ti
 | Button tapped with an unfinished address | That address looks unfinished. |
 | Request failed | The error's own sentence |
 
+A tap on `name@usc.ed`, or any other start of `usc.edu`, counts as an unfinished address. Editing the address while a request is running cancels it. Asking again for the same address during the cooldown goes to Code without sending a second email.
+
 Main button: **Email me a code**, busy **Sending…**. Sample invitation: the sample action reads "Open sample invitation".
 
 **When the reply changes.** Wait for 0.4 s without typing and a valid address. Keep the hint while the domain is still a prefix of `usc.edu`, so `usc.ed` never flashes the alum reply. `alumni.usc.edu` is an alum address, as in `PilotAuth`.
 
 **A USC address on an alumni link** is accepted and shows the USC reply. Nothing is blocked.
 
-**Keyboard up.** The photo collapses to zero height and fades, so the title moves up under the wordmark. The main button and secondary action sit in a bottom `safeAreaInset` with a `canvas` background, 4 pt above the keyboard. When less than 430 pt is visible (iPhone SE), hide the wordmark and use the 34 pt title.
+**Keyboard up.** The photo collapses to zero height and fades, so the title moves up under the wordmark. The main button and secondary action sit in a bottom `safeAreaInset` with a `canvas` background, 4 pt above the keyboard. When less than 430 pt is visible (iPhone SE), hide the wordmark and use the 34 pt title. An iPhone on its side gets the two columns below and the same short form.
 
 An alumni link lands here directly. It does not raise the keyboard, so the title and reply can be read first. If a link arrives while someone is on Code, leave them there.
 
@@ -111,10 +113,12 @@ An alumni link lands here directly. It does not raise the keyboard, so the title
 Pushed on the navigation stack with an empty title, so the system back button and swipe work. The number pad is up on arrival.
 
 - Title: **Check your email.**
-- Body, 8 pt below: Enter the six digits we sent to **name@usc.edu**. The address wraps by character and is selectable. The same sentence serves "I already have a code".
+- Body, 8 pt below: Enter the six digits we sent to **name@usc.edu**. The address wraps wherever it has to, never with an added hyphen, and is selectable. The same sentence serves "I already have a code".
 - Cells, 26 pt below. Reply, 12 pt below the cells. Then the two text actions.
 
-**The field.** One real `TextField` lies across all six cells with clear text and a clear tint: `.oneTimeCode`, `.numberPad`, identifier `account-otp`. Do not hide it with opacity 0, which breaks autofill and paste. Keep only digits and only the first six. The cells draw what it holds, ignore touches and are hidden from VoiceOver.
+**The field.** One real `UITextField` lies across all six cells with clear text and a clear tint: `.oneTimeCode`, `.numberPad`, identifier `account-otp`. SwiftUI’s `TextField` is one line tall and moves its caret to wherever it is touched, so a tap on the first cell would put the next digit there. This one fills the cells and keeps its caret at the end. Do not hide it with opacity 0, which breaks autofill and paste. Keep only digits and only the first six. A pasted message gives up its six-digit code and replaces whatever was typed.
+
+On iPad use `.numbersAndPunctuation`, here and for the graduation year. iPad shows the number pad in a popover that covers the first cells and both actions. The cells draw what it holds, ignore touches and are hidden from VoiceOver.
 
 **The cells.** Equal widths, 8 pt apart, 64 high (minimum, grows with the digit). Always left to right, in every language.
 
@@ -126,12 +130,13 @@ Pushed on the navigation stack with an empty title, so the system back button an
 | Wrong or expired | Springs apart, shakes, clears, focus returns to the first cell | **That code didn’t work.** Use the newest email, or send a new code. | "Send a new code" as soon as the cooldown ends |
 | Too many attempts | Clears | **Too many tries.** Wait a minute, then try again. | Same |
 | No connection or server error | Springs apart, digits stay | **Couldn’t reach CampuSync.** Your code is still here. | A main button, **Try again** |
+| Any other refusal | Springs apart, digits stay | The error's own sentence | Same button |
 | New code sent | Clears | **New code sent.** Only the newest one works. | Countdown restarts |
 | Right | Bar folds into an 88 pt icon tile, radius 24: `accent` fill, C in `wash`, S in the label color, mark at 58 | None | Nothing |
 
-The error reply disappears when the next digit is typed.
+The error reply disappears when the next digit is typed. The refused digits shake on screen while the field behind them is already empty, so nobody has to wait for the motion to end. When the keyboard leaves little room, the reply and **Try again** scroll into view.
 
-**Resend** reads "Send a new code in 42s" in placeholder ink while cooling down and "Send a new code" in `accent` after. After "I already have a code" there is no cooldown. **Use a different address** goes back with the address still in the field and focused.
+**Resend** reads "Send a new code in 42s" in placeholder ink while cooling down and "Send a new code" in `accent` after. After "I already have a code" there is no cooldown. **Use a different address** goes back with the address still in the field and focused. Focus it once the pop has finished, or the button ends up behind the keyboard.
 
 **Success.** The title changes to **You’re in.**, the body to "**name@usc.edu** is verified.", and the keyboard leaves. `ClubStore.verifyCode` sets `phase = .loading` right after verification, which would remove this screen. Give it an `onVerified: () async -> Void` step between `auth.verifyCode` and `enterVerifiedSession()`, and play the 0.8 s moment there. That is the only added wait.
 
@@ -141,23 +146,24 @@ Replace the `Form` with the same leading column. No navigation title; the Accoun
 
 1. Title: **Introduce yourself.** When completing an existing profile: **Finish your profile.**
 2. Body: "This is how clubmates will see you." Alum: "This is how organizers and clubmates will see you."
-3. A live `DirectoryPersonRow` built from the draft, in a `surface` card: 54 pt portrait, padding 18 × 16. Initials appear as the name is typed and the line below becomes "Junior" or "Class of 2022". Before any typing: the person glyph and "Your name" in placeholder ink.
+3. A live `DirectoryPersonRow` built from the draft, in a `surface` card: 54 pt portrait, padding 18 × 16 as you see it (the row brings 4 pt of its own). Initials appear as the name is typed and the line below becomes "Junior" or "Class of 2022". Before any typing: the person glyph and "Your name" in placeholder ink.
 4. `AccountField` "Your name", 20 pt below.
 5. Heading, 26 pt below: **When do you graduate?** Alum: **When did you graduate?**
 6. Term menu ("Term") and year field ("Year", number pad) side by side, 10 pt apart.
-7. Class standing menu ("Class standing"), only for a current student, sliding in 10 pt below.
+7. Class standing menu ("Class standing"), only for a current student, sliding in 10 pt below and scrolling into view.
 8. Reply, only when something needs saying.
 9. Main button in the bottom `safeAreaInset`: **Pick your first club**, alum **Find your clubs**, completing **Save profile**. Busy: **Saving…**
 
 | Needs saying | Reply |
 | --- | --- |
 | Name missing | Add your name first. |
+| Name over 100 characters | Use a name of up to 100 characters. |
 | Term or year missing | Add your graduation term and year. |
 | Standing missing | Choose your class standing. |
 | Year out of range | Enter a year between 1900 and 2038. (use `validYears`) |
 | Alum with a future graduation | Alumni profiles need a graduation that has already passed. Still a student? Sign out and use your @usc.edu email. |
 
-**Pick your first club** follows the same pattern: that title at 34, body "Members of the club you join can see your profile.", then one `surface` card per club (radius 22, padding 16, 42 pt mark, name, full name). The chosen card has a 2 pt `accent` stroke and `checkmark.circle.fill`, like a chosen poll answer. "Start a new club" is the last card for current students and opens an `AccountField` in place. Button: **Join MENASA** or **Create club**. Logic is unchanged.
+**Pick your first club** follows the same pattern: that title at 34, body "Members of the club you join can see your profile.", then one `surface` card per club (radius 22, padding 16, 42 pt mark, name, full name). The chosen card has a 2 pt `accent` stroke and `checkmark.circle.fill`, like a chosen poll answer. "Start a new club" is the last card for current students and opens an `AccountField` in place. Button: **Join MENASA** or **Create club**. Tapped early, it replies **Choose a club first.**, **Name your club first.** or **Use a club name of up to 60 characters.** Logic is unchanged.
 
 ## Motion and haptics
 
@@ -178,14 +184,14 @@ Haptics with `.sensoryFeedback`: `.impact(weight: .light)` when checking starts,
 ## Accessibility
 
 - **VoiceOver.** Titles are headers. The email field is "Email address", with the current reply as its hint. The code field is "Six-digit code". Announce a reply when its kind changes, never per keystroke. Announce "You’re in." on success. Move focus to the title on Code and Profile.
-- **Dynamic Type.** At accessibility sizes: the photo is 120 high at rest, the portraits beside the sample action are hidden, term and year stack, and the main button leaves the bottom inset and scrolls with the content. Scroll it into view when a field gains focus; the Go key also submits. Cells keep their width and grow in height.
+- **Dynamic Type.** At accessibility sizes: the photo is 120 high at rest, the portraits beside the sample action are hidden, term and year stack, and the main button leaves the bottom inset and scrolls with the content. The focused field scrolls into view and the Go key submits; the button would push the field off the screen at these sizes. Cells keep their width and grow in height.
 - **Increase Contrast.** Resting strokes become `ink` 0.7, supporting and placeholder text become `ink`, bubbles gain a 1 pt stroke. `accent` adjusts itself.
 - **Differentiate Without Color.** The active cell has a caret and a thicker stroke, a problem has an icon, and a chosen club has a checkmark.
 - Measured contrast in both appearances is at least 4.7:1 for text; button labels are at least 6.5:1.
 
 ## iPad
 
-At 740 pt or wider, in landscape and below accessibility sizes: photo card in the leading half, inset 24, with its crop centered vertically; form in a 440 pt column centered in the other half. The photo stays when the keyboard appears. Otherwise: the iPhone layout in a centered column at most 480 wide, everything inside it still leading.
+At 740 pt or wider, in landscape and below accessibility sizes: photo card in the leading half, inset 24, with its crop centered vertically; form in a 440 pt column centered in the other half. The photo stays when the keyboard appears, and its top clears the status bar. In the introduction the heading, wordmark and button share one leading edge and the button is at most 360 wide. Otherwise: the iPhone layout in a centered column at most 480 wide, everything inside it still leading.
 
 ## Accessibility identifiers
 

@@ -8,11 +8,11 @@ A native iPhone and iPad app for community updates, events and conversations. ME
 
 ## Using the pilot
 
-On cold launch, the CSync mark appears above the CampuSync name. The mark grows to fill the screen and reveals the app. First-time visitors can swipe through three examples before signup. They show a club gathering, the member pass used at check-in, and a conversation with an alum. Tap **Get started** on the third page to choose how to join or sign in. People opening a shared link go directly to that flow, and returning members go straight back to their account.
+On cold launch, the CSync mark appears above the CampuSync name. The mark grows to fill the screen and reveals the app. First-time visitors can swipe through three examples before signup. They show a club gathering, the member pass used at check-in, and a conversation with an alum. Tap **Get started** on the third page to sign up or sign in. People opening a shared link go directly to that flow, and returning members go straight back to their account.
 
 To try the pilot without an account, finish the introduction and choose **Explore the sample community**.
 
-1. Choose **USC Email** to use your USC address or **Alum** to use a personal address. A club link can take an alum directly into signup. Enter the six-digit code from the email. It expires after ten minutes.
+1. Type your email and tap **Email me a code**. New and returning members use the same field. Students use their @usc.edu address, and alumni can use any address. Before you send, CampuSync says what your address means: a USC address can join a club right away, and any other address comes in as an alum who needs each club’s approval. A club link puts the club’s name on this screen. Type the six digits from the email. The last digit submits the code. It expires after ten minutes. If one is already in your inbox, choose **I already have a code**.
 2. Enter a name, graduation term, and year, then choose your first club. A personal-email alum saves a profile before applying to any clubs. Current students with a verified USC address can also create a club. Current students also choose freshman, sophomore, junior, senior, or graduate student. A spring graduate becomes an alum on June 1 and a fall graduate on January 1 of the following year, in Los Angeles time.
 3. **Home** shows announcements, polls and events in the selected club. Tap the name at the top left to switch. Select one poll option to see the results, then tap another option to change your vote. Open an announcement for the full post. Tap the information button beside Updates to see **About**, the board, rules and alert settings. Owners, admins and e-board members can post using **+**. Only owners and admins manage events.
 4. **My events** on Home has one Upcoming/Past control. RSVP in the feed or open an event for details, Calendar and sharing. One member QR works across events and clubs. Find it on Home, My events, Profile or a current RSVP. A canceled event stops accepting RSVPs and check-ins. Organizers can finish check-in for up to a day after an event ends. The pass remains valid elsewhere.
@@ -34,14 +34,14 @@ Owners receive a handoff reminder during the 90 days before their graduation cut
 
 ### Join with a personal email
 
-1. Choose **Alum**, verify your personal email, and create a profile with your name and a past graduation term. You can do this before choosing a club.
+1. Type your personal email, enter the six-digit code, and create a profile with your name and a past graduation term. You can do this before choosing a club.
 2. Find your former club and tap **Request to join**. You can include a short note about when you were involved. You can apply to several clubs at once. If MENASA approves you while another club is deciding, MENASA appears in **My clubs** and the other club stays under **Your requests**. Each organizer only reviews their own club’s applications.
 3. The club’s organizer opens **Clubs → their club → Membership requests**, reviews the applicant’s name, verified email, graduation term, and note, then approves or declines. Each approval opens that club’s events, people, and messaging. An applicant can send a new request after a withdrawal or decline. If they applied through a shared event, a pending request remembers that event across app restarts and opens it after approval.
 4. To point alumni at a particular club, use **Share alumni signup** on its page. The shared link selects the club. The recipient still needs an organizer’s approval. Installing the internal TestFlight build requires separate access to the beta.
 
 <img src="media/alumni-requests-iphone.jpg" alt="Two alumni applications awaiting independent decisions" width="235"> <img src="media/alumni-clubs-iphone.jpg" alt="One approved club and one pending request in a two-club membership test" width="235"> <img src="media/alumni-review-iphone.jpg" alt="An organizer reviewing a fictional alum's application in the sample community" width="235">
 
-For the comparison of onboarding approaches and the pilot design decision, see [Joining a club](design/onboarding.md).
+For the comparison of onboarding approaches and the pilot design decision, see [Joining a club](design/onboarding.md). For the screens themselves, see [Signing in](design/sign-in.md).
 
 ### Test Apple Wallet on iPhone
 
