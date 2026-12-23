@@ -1,28 +1,26 @@
 # CampuSync
 
-<img src="design/csync.svg" alt="CSync" width="144">
+A native iPhone and iPad app for community updates, events and conversations. MENASA at USC is the first community. Verified USC members can join clubs with open admissions. Personal-email alumni request approval from each club.
 
-A native iPhone and iPad community app for USC students and alumni. MENASA is the pilot club. Students can use a verified USC address across campus clubs. Alumni who have lost their USC address can create an account with a personal email and apply to individual clubs.
+[Design decisions and two-week pilot plan](design/community-home.md)
 
-<img src="media/welcome-iphone.jpg" alt="Campus, alumni, and returning sign-in on the Release welcome screen" width="235"> <img src="media/campus-clubs-iphone.jpg" alt="Campus club directory in the CampuSync palette" width="235"> <img src="media/club-page-iphone.jpg" alt="MENASA’s club page with upcoming events in its own colors" width="235">
-
-<img src="media/people-iphone.jpg" alt="The MENASA directory in dark mode" width="215"> <img src="media/inbox-iphone.jpg" alt="The account inbox with an unread Campus Cinema conversation above a read MENASA thread" width="215"> <img src="media/conversation-iphone.jpg" alt="A club conversation and its rounded message composer" width="215">
+<img src="media/home-iphone.jpg" alt="Community poll and event" width="222"> <img src="media/people-iphone.jpg" alt="Recommendations based on shared interests" width="222"> <img src="media/inbox-iphone.jpg" alt="Club chats and private conversations" width="222">
 
 ## Using the pilot
 
 On cold launch, the CSync mark appears above the CampuSync name. The mark grows to fill the screen and reveals the app. First-time visitors can swipe through three examples before signup. They show a club gathering, the member pass used at check-in, and a conversation with an alum. Tap **Get started** on the third page to choose how to join or sign in. People opening a shared link go directly to that flow, and returning members go straight back to their account.
 
-[Watch the first-launch experience](media/first-launch.mp4)
+To try the pilot without an account, finish the introduction and choose **Explore the sample community**.
 
 1. Choose **USC Email** to use your USC address or **Alum** to use a personal address. A club link can take an alum directly into signup. Open the verification link on the device that started sign-in, or enter the email’s six-digit code in the app. Both expire after ten minutes.
 2. Enter a name, graduation term, and year, then choose your first club. A personal-email alum saves a profile before applying to any clubs. Current students with a verified USC address can also create a club. Current students also choose freshman, sophomore, junior, senior, or graduate student. A spring graduate becomes an alum on June 1 and a fall graduate on January 1 of the following year, in Los Angeles time.
-3. Use **Clubs** to find, join, or create clubs. Open a club to see its next three events. Tap a date to open the event, or **See all upcoming events** for a longer calendar. The club menu in Events and People switches the active community.
-4. The app keeps the same canvas, cards, and text colors as you switch clubs. Your selected club supplies accent colors for links, controls, date tiles, and artwork. Messages and Profile keep that accent when you open them. Organizers can change the logo and both colors in **Edit club**. **View as a member** hides management tools. In **Club leadership**, the owner can appoint up to two additional admins and offer ownership to a current student member with a verified USC address. MENASA’s initial organizer can redeem the private invitation in Profile.
-5. Open another member’s profile in People and tap **Message**, or start a conversation in **Messages**. The inbox opens across your clubs. Unread conversations appear first with a club label. Read conversations are grouped by club. Use the inbox filter to focus on one club without changing the club selected elsewhere. Each conversation stays private to its participants and its original club.
-6. RSVP to an event and open **View RSVP**. Your reusable code is under **Profile → Member pass** and **Show member pass** on an upcoming RSVP. Signed-in members can add the same code to Apple Wallet on a compatible iPhone. The Calendar editor, share sheet, and manual or camera-assisted check-in use native iOS controls. Organizers can cancel a published event from **Manage event**. A canceled event stops accepting RSVPs and check-ins, and attendees can still see its cancellation in **My events**. Your member pass remains valid for other events.
-7. Choose **Explore the sample community** on the welcome screen to try CampuSync without an account. You enter MENASA as its fictional organizer, Noor Haddad. Open **Clubs → MENASA → View as a member** to see the member experience. Sample events, membership changes, and messages stay on your device. Use **Profile → Leave sample community** to return to sign-in. Verified USC members can also open the sample from Clubs. The guest demo includes an offline, fictional member code for trying RSVP lookup and check-in.
+3. **Home** shows announcements, polls and events in the selected club. Tap the name at the top left to switch. Select one poll option to see the results, then tap another option to change your vote. Open an announcement for the full post. Tap the information button beside Updates to see **About**, the board, rules and alert settings. Owners, admins and e-board members can post using **+**. Only owners and admins manage events.
+4. **My events** on Home has one Upcoming/Past control. RSVP in the feed or open an event for details, Calendar and sharing. One member QR works across events and clubs. Find it on Home, My events, Profile or a current RSVP. A canceled event stops accepting RSVPs and check-ins. The pass remains valid elsewhere.
+5. In **Profile → Edit**, choose up to six interests. **People** explains each suggested match in the selected club. **For you** shows all matches, and Students and Alumni filter the directory. Another member’s profile shows only communities you share. **Messages** has one text chat per joined club plus private conversations. Filtering the inbox leaves Home’s club unchanged.
+6. Use **Clubs** to discover or create a community. Organizers can customize the logo, colors, description and rules in **Edit club**. Open a club for the next three events, membership review and role controls. **View as a member** hides organizer tools.
+7. In the sample, you enter MENASA as its fictional organizer, Noor Haddad. Open **Clubs → MENASA → View as a member** to see the member experience. Sample events, membership changes, and messages stay on your device. Use **Profile → Leave sample community** to return to sign-in. Verified USC members can also open the sample from Clubs. The guest demo includes an offline, fictional member code for trying RSVP lookup and check-in. Try the poll, RSVP to Coffee at the Majlis, then open Past to see Culture night.
 
-<img src="media/profile-iphone.jpg" alt="A centered member profile with class standing and graduation term" width="235"> <img src="media/sample-member-pass.jpg" alt="The reusable QR code for the fictional sample member" width="235">
+<img src="media/profile-iphone.jpg" alt="A profile with structured interests and joined communities" width="235"> <img src="media/sample-member-pass.jpg" alt="The reusable QR code for the fictional sample member" width="235">
 
 ### Club leadership and admissions
 
@@ -52,21 +50,21 @@ For the comparison of onboarding approaches and the pilot design decision, see [
 3. An organizer opens an event and chooses **Manage event → Check in members**. Scan the QR from the app or Wallet, or enter the printed code and choose **Look up member**.
 4. Check the member’s name, student or alumni status, and RSVP. Choose **Check in member** to record attendance for that event. A repeat scan shows **Already checked in**. A missing RSVP never creates a registration.
 
-<img src="media/events-iphone.jpg" alt="The Events tab on iPhone" width="235"> <img src="media/events-ipad.jpg" alt="Events in an adaptive split view on iPad" width="395">
+<img src="media/events-iphone.jpg" alt="Upcoming RSVPs and events" width="222"> <img src="media/campus-clubs-iphone.jpg" alt="Club directory" width="222"> <img src="media/club-page-iphone.jpg" alt="Board members and community details" width="222">
 
 ## Running and testing
 
-Open the **CampuSync** scheme in `CampuSync.xcodeproj` with Xcode 27.2. The deployment target is iOS 17. Use **Product → Test** with an iPhone or iPad simulator. The project uses Swift Package Manager. To regenerate the Xcode project after editing `project.yml`, use XcodeGen 2.49.0.
+Open the **CampuSync** scheme in `CampuSync.xcodeproj` with Xcode 27.3. The deployment target is iOS 17. Use **Product → Test** with an iPhone or iPad simulator. The project uses Swift Package Manager. To regenerate the Xcode project after editing `project.yml`, use XcodeGen 2.49.0.
 
-The UI suite covers e-board appointments and announcements, per-club push preferences, cross-club messaging, reusable member passes, admissions, and event cancellation in the sample community. The account-backed tests also cover an owner’s deletion flow, a transfer between two signed-in members, and returning to a shared event after club approval. Those tests require disposable fixtures. A simulator Debug build accepts a loopback fixture API via `CAMPUSYNC_LOCAL_API_URL`. [Onboarding fixtures](CampuSyncUITests/OnboardingTests.swift) · [Transfer fixtures](CampuSyncUITests/OwnershipTransferIntegrationTests.swift)
+The UI suite covers feed voting and posting, a text-only community chat, structured interest changes, shared profiles, e-board appointments and announcements, per-club push preferences, cross-club messaging, reusable member passes, admissions, and event cancellation in the sample community. The account-backed tests also cover an owner’s deletion flow, a transfer between two signed-in members, and returning to a shared event after club approval. Those tests require disposable fixtures. A simulator Debug build accepts a loopback fixture API via `CAMPUSYNC_LOCAL_API_URL`. [Onboarding fixtures](CampuSyncUITests/OnboardingTests.swift) · [Transfer fixtures](CampuSyncUITests/OwnershipTransferIntegrationTests.swift)
 
 The internal **MENASA Pilot** group is managed in [App Store Connect](https://appstoreconnect.apple.com/apps/6840182659/testflight). The [campus invitation](https://redab2.github.io/clubconnect/?club=menasa) opens the installed app. TestFlight enrollment is separate. The invitation page lives in `docs/` and is served from the `gh-pages` branch.
 
 ## Shared service
 
-The hosted Supabase project runs email authentication, member-scoped PostgreSQL operations, direct messages, and an Edge Function for Wallet signing. The iOS app uses the public project URL and publishable key. The selected club never grants organizer authority on its own. Each privileged operation checks membership on the server. Wallet signing material stays in Edge Function secrets.
+The app uses Supabase for email authentication, member-scoped PostgreSQL operations, private Realtime signals and Edge Functions for Wallet signing and announcement push. The iOS app uses the public project URL and publishable key. The selected club never grants organizer authority on its own. Each privileged operation checks membership on the server. Wallet signing material stays in Edge Function secrets.
 
-When a message is sent or read, Supabase Realtime signals the participants’ open inboxes. Each device retrieves new messages through the authenticated conversation API. The app also catches up after reconnecting.
+When a direct message is sent or read, Supabase Realtime signals the participants’ open inboxes. A community message signals only the corresponding club channel. Each device retrieves new messages through the authenticated conversation API. The app also catches up after reconnecting.
 
 Verification emails use Resend on the verified `mail.worldniche.app` domain. The app requests the pilot’s registered email callback so members can sign in throughout the rollout. For the CampuSync release, set the hosted SMTP sender name to **CampuSync**, apply the confirmation and magic-link subjects and template from `supabase/config.toml`, and allow both callback URLs listed there. The email includes a same-device sign-in link and a six-digit code. [SMTP settings](https://supabase.com/dashboard/project/kdbuclwxzgndhpukxwrn/auth/smtp) · [Email template](supabase/templates/sign-in.html)
 
