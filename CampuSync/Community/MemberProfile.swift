@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct MyProfileView: View {
-    @Environment(\.brandTheme) private var theme
     @Environment(ClubStore.self) private var store
     @State private var editing = false
     @State private var showingMemberPass = false
@@ -15,39 +14,35 @@ struct MyProfileView: View {
         NavigationStack {
             MemberProfile(member: store.me) {
                 if !store.me.hasCompleteAcademicProfile() {
-                    Section {
-                        Button("Complete graduation details") { editing = true }
-                    }.listRowBackground(theme.surface)
+                    Button("Complete graduation details") { editing = true }
                 }
-                Section {
-                    if !store.isPreview && !store.isAlumniAccount && store.me.effectiveKind() == .student && !store.isClubOwner && !store.hasOrganizerRole {
-                        Button { redeeming = true } label: {
-                            Label("Redeem organizer invitation", systemImage: "envelope.badge.person.crop")
+                if !store.isPreview && !store.isAlumniAccount && store.me.effectiveKind() == .student && !store.isClubOwner && !store.hasOrganizerRole {
+                    Button { redeeming = true } label: {
+                        Label("Redeem organizer invitation", systemImage: "envelope.badge.person.crop")
+                    }
+                }
+                Button {
+                    perform { try await store.leaveSession() }
+                } label: {
+                    Label(store.isPreview ? (store.hasCampusSession ? "Return to my clubs" : "Leave sample community") : "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                if !store.isPreview {
+                    Button("Delete account", role: .destructive) {
+                        perform {
+                            try await store.reloadCatalog()
+                            if store.catalog.contains(where: { $0.isOwner == true }) { managingOwnership = true }
+                            else { confirmingDeletion = true }
                         }
                     }
-                    Button {
-                        perform { try await store.leaveSession() }
-                    } label: {
-                        Label(store.isPreview ? (store.hasCampusSession ? "Return to my clubs" : "Leave sample community") : "Sign out", systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                    if !store.isPreview {
-                        Button("Delete account", role: .destructive) {
-                            perform {
-                                try await store.reloadCatalog()
-                                if store.catalog.contains(where: { $0.isOwner == true }) { managingOwnership = true }
-                                else { confirmingDeletion = true }
-                            }
+                    .confirmationDialog("Permanently delete your account?", isPresented: $confirmingDeletion, titleVisibility: .visible) {
+                        Button("Delete my account", role: .destructive) {
+                            perform { try await store.deleteAccount() }
                         }
-                            .confirmationDialog("Permanently delete your account?", isPresented: $confirmingDeletion, titleVisibility: .visible) {
-                                Button("Delete my account", role: .destructive) {
-                                    perform { try await store.deleteAccount() }
-                                }
-                                Button("Cancel", role: .cancel) {}
-                            } message: {
-                                Text("This permanently removes your CampuSync profile and event registrations.")
-                            }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("This permanently removes your CampuSync profile and event registrations.")
                     }
-                }.listRowBackground(theme.surface)
+                }
             }
             .navigationTitle("Profile")
             .toolbar {
@@ -164,77 +159,77 @@ struct MemberProfile<Footer: View>: View {
     }
 
     var body: some View {
-        List {
-            Section {
-                VStack(spacing: 14) {
-                    MemberPortrait(name: member.name, imageData: member.photoData, diameter: 85)
-                    VStack(spacing: 5) {
-                        Text(member.name)
-                            .font(BrandTypography.largeTitle)
-                            .foregroundStyle(theme.ink)
-                            .accessibilityAddTraits(.isHeader)
-                        ForEach(member.boardTitles, id: \.self) { club in
-                            Label("E-board · " + club, systemImage: "person.2.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(theme.accent)
-                        }
-                        if !member.major.isEmpty {
-                            Text(member.major)
-                                .font(.subheadline)
-                                .foregroundStyle(theme.ink.opacity(0.82))
-                        }
-                        Text(member.effectiveKind()?.communityTitle ?? "Graduation term needed")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 12).padding(.vertical, 5)
-                            .foregroundStyle(theme.accent)
-                            .background(theme.surface, in: Capsule())
+        GeometryReader { container in
+            ScrollView {
+                VStack(spacing: 0) {
+                    if let data = member.photoData, let image = UIImage(data: data) {
+                        ProfilePortrait(image: image, name: member.name, container: container)
+                    } else {
+                        MemberPortrait(name: member.name, imageData: nil, diameter: 100)
+                            .padding(.top, 10).padding(.bottom, 14)
                     }
+                    VStack(spacing: 20) {
+                        identity
+                        if member.id != store.me.id { footer() }
+                        if !member.bio.isEmpty {
+                            ProfileGroup("About") { Text(member.bio).textSelection(.enabled) }
+                        }
+                        if !member.topics.isEmpty {
+                            ProfileGroup("Interests") {
+                                ProfileTopics(topics: member.topics, shared: member.id == store.me.id ? [] : Set(store.me.topics))
+                            }
+                        }
+                        ProfileCommunities(memberID: member.id)
+                        if let graduation = member.graduationLabel {
+                            ProfileGroup("Education") {
+                                LabeledContent("Graduation", value: graduation)
+                                if member.effectiveKind() == .student, let standing = member.classStanding {
+                                    LabeledContent("Class standing", value: standing.title)
+                                }
+                            }
+                        }
+                        if !member.experience.isEmpty {
+                            ProfileGroup("Experience") { Text(member.experience).textSelection(.enabled) }
+                        }
+                        if member.id == store.me.id { footer() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .padding(.horizontal, 20).padding(.bottom, 24)
+                    .frame(maxWidth: 680)
                 }
-                .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
-                .padding(.horizontal, 12)
-                .background {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(LinearGradient(colors: [theme.wash, theme.surface], startPoint: .top, endPoint: .bottom))
-                }
             }
-            .listRowBackground(Color.clear)
-            .listRowInsets(.init(top: 4, leading: 0, bottom: 6, trailing: 0))
-            // Put the direct message action near the portrait. Account actions stay at the bottom.
-            if member.id != store.me.id { footer() }
-            if !member.bio.isEmpty {
-                Section { Text(member.bio).textSelection(.enabled) }
-                header: { ProfileHeading("About") }
-                .listRowBackground(theme.surface)
-            }
-            if !member.topics.isEmpty {
-                Section {
-                    ProfileTopics(topics: member.topics, shared: member.id == store.me.id ? [] : Set(store.me.topics))
-                } header: { ProfileHeading("Interests") }
-                .listRowBackground(theme.surface)
-            }
-            ProfileCommunities(memberID: member.id)
-                .id(member.id)
-            if let graduation = member.graduationLabel {
-                Section {
-                    LabeledContent("Graduation", value: graduation)
-                    if member.effectiveKind() == .student, let standing = member.classStanding {
-                        LabeledContent("Class standing", value: standing.title)
-                    }
-                } header: { ProfileHeading("Education") }
-                .listRowBackground(theme.surface)
-            }
-            if !member.experience.isEmpty {
-                Section { Text(member.experience).textSelection(.enabled) }
-                header: { ProfileHeading("Experience") }
-                .listRowBackground(theme.surface)
-            }
-            if member.id == store.me.id { footer() }
+            .coordinateSpace(name: "profile-scroll")
+            .scrollBounceBehavior(.always)
+            .scrollClipDisabled()
+            .id(member.id)
         }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(16)
-        .brandListBackground()
+        .background(theme.canvas.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var identity: some View {
+        VStack(spacing: 5) {
+            Text(member.name)
+                .font(BrandTypography.largeTitle)
+                .foregroundStyle(theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(member.boardTitles, id: \.self) { club in
+                Label("E-board · " + club, systemImage: "person.2.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(theme.accent)
+            }
+            if !member.major.isEmpty {
+                Text(member.major).font(.subheadline).foregroundStyle(theme.ink.opacity(0.82))
+            }
+            Text(member.effectiveKind()?.communityTitle ?? "Graduation term needed")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .foregroundStyle(theme.accent)
+                .background(theme.surface, in: Capsule())
+        }
+        .multilineTextAlignment(.center)
     }
 }
 
@@ -242,13 +237,24 @@ extension MemberProfile where Footer == EmptyView {
     init(member: Member) { self.init(member: member) { EmptyView() } }
 }
 
-private struct ProfileHeading: View {
+private struct ProfileGroup<Content: View>: View {
     @Environment(\.brandTheme) private var theme
     let title: LocalizedStringKey
-    init(_ title: LocalizedStringKey) { self.title = title }
+    @ViewBuilder let content: () -> Content
+
+    init(_ title: LocalizedStringKey, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
+    }
 
     var body: some View {
-        Text(title).font(BrandTypography.title3).textCase(nil).foregroundStyle(theme.ink)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(BrandTypography.title3).foregroundStyle(theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 14, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16).background(theme.surface, in: RoundedRectangle(cornerRadius: 20))
+        }
     }
 }
 
@@ -256,7 +262,6 @@ private struct ProfileHeading: View {
 /// profile can belong to a different club from the currently selected directory.
 private struct ProfileCommunities: View {
     @Environment(ClubStore.self) private var store
-    @Environment(\.brandTheme) private var theme
     let memberID: String
     @State private var sharedIDs: Set<String>?
     @State private var failed = false
@@ -266,30 +271,30 @@ private struct ProfileCommunities: View {
 
     var body: some View {
         let communities = joined.filter { mine || sharedIDs?.contains($0.id) == true }
-        Section {
-            ForEach(communities) { entry in
-                HStack(spacing: 12) {
-                    ClubBadge(club: entry.club, side: 38).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.club.name).font(.headline)
-                        if mine {
-                            Text(entry.role.title).font(.subheadline).foregroundStyle(.secondary)
+        VStack(spacing: 12) {
+            if !communities.isEmpty {
+                ProfileGroup(mine ? "My communities" : "Shared communities") {
+                    ForEach(communities) { entry in
+                        HStack(spacing: 12) {
+                            ClubBadge(club: entry.club, side: 38).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.club.name).font(.headline)
+                                if mine {
+                                    Text(entry.role.title).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("profile-community-" + entry.id)
                     }
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("profile-community-" + entry.id)
-            }
-            if !mine && !failed && sharedIDs == nil {
-                ProgressView("Loading shared communities…")
             }
             if failed {
                 Button("Retry loading shared communities") { Task { await loadShared() } }
+            } else if !mine && sharedIDs == nil {
+                ProgressView("Loading shared communities…")
             }
-        } header: {
-            if !communities.isEmpty || failed { ProfileHeading(mine ? "My communities" : "Shared communities") }
         }
-        .listRowBackground(theme.surface)
         .task(id: joined.map(\.id)) { await loadShared() }
     }
 

@@ -38,7 +38,7 @@ struct CommunityAbout: View {
                             NavigationLink {
                                 MemberProfile(member: person) {
                                     if person.id != store.me.id {
-                                        Section { MessageMemberButton(member: person) }.listRowBackground(theme.surface)
+                                        MessageMemberButton(member: person)
                                     }
                                 }.navigationTitle("Member profile").navigationBarTitleDisplayMode(.inline)
                             } label: {

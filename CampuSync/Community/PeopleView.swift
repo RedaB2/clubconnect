@@ -87,7 +87,7 @@ struct PeopleView: View {
             if let selectedID, let member = store.members.first(where: { $0.id == selectedID }) {
                 MemberProfile(member: member) {
                     if member.id != store.me.id {
-                        Section { MessageMemberButton(member: member) }.listRowBackground(theme.surface)
+                        MessageMemberButton(member: member)
                     }
                 }
                 .navigationTitle("Member profile")
