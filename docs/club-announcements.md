@@ -1,6 +1,6 @@
 # Club announcements
 
-Open **Clubs**, choose a joined club, then open **Announcements**. Current owners, admins and eligible e-board members can use the compose button to post a title and message. Ordinary members can read posts. The board shows the 100 most recent posts.
+Open **Clubs**, choose a joined club, then open **Announcements**. Current owners, admins and eligible e-board members can use the compose button to post a title and message. They can also delete any announcement, which cancels alerts that haven't been sent yet. Ordinary members can read and report posts. The board shows the 100 most recent posts.
 
 **Push alerts for this club** is an account preference for the selected membership. It defaults to on. No device alerts are requested until the member chooses **Enable app notifications** or has already granted iOS permission. iOS Settings controls the app-wide permission. Members can mute one club on all their devices and still read its posts. The sample community saves posts and preferences locally and never registers devices for sample accounts.
 
