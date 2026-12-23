@@ -289,6 +289,8 @@ final class ClubStore {
 
     // Kept on the device so a member can reopen their code at the door without a signal.
     private(set) var loadedPass: MemberPass?
+    // Someone returning to the sample community isn't waiting for their own club.
+    var offersPassWhileLoading: Bool { loadedPass != nil && defaults.string(forKey: modeKey) != "sample" }
     private var pendingCreation: (name: String, id: String)?
     private func creationID(for name: String) -> String {
         if let pendingCreation, pendingCreation.name == name { return pendingCreation.id }

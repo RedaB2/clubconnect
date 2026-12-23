@@ -26,7 +26,8 @@ final class OfflinePassTests: XCTestCase {
         XCTAssertTrue(code.waitForExistence(timeout: 5))
         XCTAssertEqual(code.label, "0123-4567-89AB-CDEF")
         XCTAssertTrue(app.staticTexts["Rania Fares"].exists)
-        XCTAssertTrue(app.staticTexts["saved-pass-note"].waitForExistence(timeout: 5), "An unrefreshed pass says so.")
+        XCTAssertTrue(app.staticTexts["saved-pass-note"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["saved-pass-note"].label, "Your pass works without a connection.")
         XCTAssertFalse(app.buttons["add-member-to-wallet"].exists)
         capture("Saved pass offline")
 
@@ -74,6 +75,123 @@ final class OfflinePassTests: XCTestCase {
         XCTAssertFalse(app.buttons["Show member pass"].exists)
         app.buttons["Sign out"].tap()
         XCTAssertTrue(app.buttons["returning-sign-in"].waitForExistence(timeout: 30))
+    }
+
+    func testPassOpenedDuringSlowLoadingStaysOpenUntilDone() throws {
+        let service = LoopbackService(account: first)
+        try service.start()
+        defer { service.stop() }
+        let app = XCUIApplication()
+        app.signIn(to: service)
+        waitForPass(from: service, count: 1)
+        app.terminate()
+
+        // A normal launch never offers the pass on the way in.
+        app.launch()
+        let offer = app.buttons["Show member pass"]
+        let home = app.buttons["home-member-pass"].firstMatch
+        while !home.exists { XCTAssertFalse(offer.exists) }
+        app.terminate()
+
+        service.hold("club_catalog")
+        app.launch()
+        let progress = app.activityIndicators["Opening CampuSync…"].firstMatch
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        let position = progress.frame
+        XCTAssertTrue(offer.waitForExistence(timeout: 10))
+        RunLoop.current.run(until: .now + 0.5)
+        XCTAssertEqual(progress.frame, position, "The button appears without moving anything.")
+        XCTAssertEqual(offer.frame.height, 44, accuracy: 0.5)
+        capture("Slow launch offers the pass")
+        offer.tap()
+        let code = app.staticTexts["member-pass-code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+
+        let loads = service.calls("snapshot").count
+        service.release()
+        let loaded = NSPredicate { _, _ in service.calls("snapshot").count > loads }
+        wait(for: [expectation(for: loaded, evaluatedWith: nil)], timeout: 10)
+        XCTAssertFalse(code.waitForNonExistence(timeout: 3), "The pass stays up for the organizer’s scan.")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(home.waitForExistence(timeout: 5))
+        home.tap()
+        XCTAssertTrue(code.waitForExistence(timeout: 5), "The app works as usual afterward.")
+    }
+
+    func testPassStaysOpenWhenSlowLoadingFails() throws {
+        let service = LoopbackService(account: first)
+        try service.start()
+        defer { service.stop() }
+        let app = XCUIApplication()
+        app.signIn(to: service)
+        waitForPass(from: service, count: 1)
+        app.terminate()
+
+        // The service is reachable but failing, so the note can't blame the member's connection.
+        service.account.pass = nil
+        service.hold("club_catalog")
+        app.launch()
+        XCTAssertTrue(app.buttons["Show member pass"].waitForExistence(timeout: 15))
+        app.buttons["Show member pass"].tap()
+        let code = app.staticTexts["member-pass-code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["saved-pass-note"].waitForExistence(timeout: 5))
+        service.release(failing: true)
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 3), "Nothing covers the pass.")
+        XCTAssertTrue(code.isHittable)
+        app.buttons["Done"].tap()
+        let alert = app.alerts["CampuSync"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Show member pass"].exists)
+    }
+
+    func testLinkWaitsForAPassOpenedDuringSlowLoading() throws {
+        let service = LoopbackService(account: first)
+        try service.start()
+        defer { service.stop() }
+        let app = XCUIApplication()
+        app.signIn(to: service)
+        waitForPass(from: service, count: 1)
+        app.terminate()
+
+        service.hold("club_catalog")
+        app.launch()
+        XCTAssertTrue(app.buttons["Show member pass"].waitForExistence(timeout: 15))
+        app.open(try XCTUnwrap(URL(string: "campusync://join/" + LoopbackService.otherClub)))
+        XCTAssertTrue(app.buttons["Show member pass"].waitForExistence(timeout: 15))
+        app.buttons["Show member pass"].tap()
+        let code = app.staticTexts["member-pass-code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        service.release()
+        XCTAssertFalse(code.waitForNonExistence(timeout: 4))
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Rooftop Astronomy"].waitForExistence(timeout: 8), app.debugDescription)
+    }
+
+    func testSlowLoadingOffersNothingWithoutASavedPassOrInTheSample() throws {
+        let service = LoopbackService(account: second)
+        try service.start()
+        defer { service.stop() }
+        let app = XCUIApplication()
+        app.signIn(to: service)
+        waitForPass(from: service, count: 1)
+        app.terminate()
+        service.hold("club_catalog")
+        app.launch()
+        XCTAssertFalse(app.buttons["Show member pass"].waitForExistence(timeout: 7))
+        XCTAssertTrue(app.staticTexts["Opening CampuSync…"].firstMatch.exists)
+        service.account = LoopbackService.Account(email: second.email, id: second.id, name: second.name, pass: "FEDCBA9876543210")
+        service.release()
+        waitForPass(from: service, count: 2)
+        app.terminate()
+
+        service.hold("club_catalog")
+        app.launchArguments += ["-campusync.mode", "sample"]
+        app.launch()
+        XCTAssertFalse(app.buttons["Show member pass"].waitForExistence(timeout: 7))
+        XCTAssertTrue(app.staticTexts["Opening CampuSync…"].firstMatch.exists)
     }
 
     private func launchOffline(_ app: XCUIApplication) {

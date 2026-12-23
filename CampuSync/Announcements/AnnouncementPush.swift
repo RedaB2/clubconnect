@@ -146,6 +146,7 @@ private struct AnnouncementPushHandling: ViewModifier {
     @Environment(ClubStore.self) private var store
     @Environment(\.scenePhase) private var scene
     @State private var showing: Club?
+    let paused: Bool
     private let push = AnnouncementPush.shared
     private var account: String? { store.phase == .community && !store.isPreview ? store.me.id : nil }
 
@@ -156,6 +157,7 @@ private struct AnnouncementPushHandling: ViewModifier {
                 if phase == .active { Task { await push.synchronize(store); handleTap() } }
             }
             .onChange(of: push.tap) { _, _ in handleTap() }
+            .onChange(of: paused) { _, _ in handleTap() }
             .onChange(of: account) { _, _ in showing = nil }
             .sheet(item: $showing) { club in
                 NavigationStack {
@@ -166,7 +168,7 @@ private struct AnnouncementPushHandling: ViewModifier {
     }
 
     private func handleTap() {
-        guard let tap = push.tap, let account else { return }
+        guard !paused, let tap = push.tap, let account else { return }
         push.tap = nil
         guard account.lowercased() == tap.account.lowercased(),
               let entry = store.catalog.first(where: { $0.joined && $0.id == tap.club }) else { return }
@@ -175,5 +177,5 @@ private struct AnnouncementPushHandling: ViewModifier {
 }
 
 extension View {
-    func announcementPushHandling() -> some View { modifier(AnnouncementPushHandling()) }
+    func announcementPushHandling(paused: Bool) -> some View { modifier(AnnouncementPushHandling(paused: paused)) }
 }

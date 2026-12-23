@@ -14,6 +14,8 @@ final class LoopbackService: @unchecked Sendable {
     private var listener: NWListener?
     private var requests: [(name: String, body: [String: Any])] = []
     private var refused: Set<String> = []
+    private var held: String?
+    private var waiting: [(Bool) -> Void] = []
     private(set) var port: UInt16 = 0
     var url: String { "http://127.0.0.1:\(port)" }
 
@@ -41,6 +43,15 @@ final class LoopbackService: @unchecked Sendable {
     }
 
     func refuse(_ name: String) { queue.sync { _ = refused.insert(name) } }
+    /// Leaves requests with this name unanswered, like a very weak signal, until they are released.
+    func hold(_ name: String) { queue.sync { held = name } }
+    func release(failing: Bool = false) {
+        queue.sync {
+            held = nil
+            waiting.forEach { $0(failing) }
+            waiting = []
+        }
+    }
     func calls(_ name: String) -> [[String: Any]] { queue.sync { requests.filter { $0.name == name }.map(\.body) } }
 
     private func receive(_ connection: NWConnection, _ received: Data) {
@@ -59,10 +70,13 @@ final class LoopbackService: @unchecked Sendable {
             let name = String(path.split(separator: "/").last ?? "")
             let input = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
             requests.append((name, input))
-            let (status, reply) = respond(to: name, input)
-            let content = try! JSONSerialization.data(withJSONObject: reply, options: .fragmentsAllowed)
-            let headers = "HTTP/1.1 \(status) Reply\r\nContent-Type: application/json\r\nContent-Length: \(content.count)\r\nConnection: close\r\n\r\n"
-            connection.send(content: Data(headers.utf8) + content, completion: .contentProcessed { _ in connection.cancel() })
+            let answer = { (failing: Bool) in
+                let (status, reply) = failing ? (500, ["message": "Unavailable"]) : self.respond(to: name, input)
+                let content = try! JSONSerialization.data(withJSONObject: reply, options: .fragmentsAllowed)
+                let headers = "HTTP/1.1 \(status) Reply\r\nContent-Type: application/json\r\nContent-Length: \(content.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(headers.utf8) + content, completion: .contentProcessed { _ in connection.cancel() })
+            }
+            if name == held { waiting.append(answer) } else { answer(false) }
         }
     }
 
@@ -92,7 +106,8 @@ final class LoopbackService: @unchecked Sendable {
             }.filter { search.isEmpty || $0["name"]!.lowercased().contains(search) }
             let start = everyone.firstIndex { $0["id"] == input["after_id"] as? String }.map { $0 + 1 } ?? 0
             return (200, ["total": everyone.count, "members": academic(Array(everyone[start...].prefix(40)))])
-        case "account_message_inbox", "community_chat_previews": return (200, [])
+        case "announcement_board": return (200, ["pushEnabled": true, "posts": []])
+        case "account_message_inbox", "community_chat_previews", "club_polls": return (200, [])
         default: return (404, ["message": "Not part of this fixture."])
         }
     }

@@ -46,7 +46,7 @@ For the comparison of onboarding approaches and the pilot design decision, see [
 ### Test Apple Wallet on iPhone
 
 1. Sign in on a compatible iPhone and open **Profile → Member pass**. No RSVP is required. Alumni who are waiting for club approval can open their pass from **Account**.
-2. Tap **Add to Apple Wallet**, then **Add** in Apple’s sheet. A network connection is required to issue the signed pass. Wallet can display the installed pass offline. The app also saves the pass in the device Keychain each time a signed-in member opens the app with a connection. If the app later starts without one, **Show member pass** on the connection screen opens the saved copy and says when it was saved. Signing out, deleting the account or switching accounts removes it.
+2. Tap **Add to Apple Wallet**, then **Add** in Apple’s sheet. A network connection is required to issue the signed pass. Wallet can display the installed pass offline. The app also saves the pass in the device Keychain each time a signed-in member opens the app with a connection. If the app later starts without one, **Show member pass** opens the saved copy from the connection screen. The button also appears on the opening screen when loading takes more than a few seconds. Signing out, deleting the account or switching accounts removes it.
 3. An organizer opens an event and chooses **Manage event → Check in members**. Scan the QR from the app or Wallet, or enter the printed code and choose **Look up member**.
 4. Check the member’s name, student or alumni status, and RSVP. Choose **Check in member** to record attendance for that event. A repeat scan shows **Already checked in**. A missing RSVP never creates a registration.
 
