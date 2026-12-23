@@ -5,11 +5,11 @@ import XCTest
 /// A stand-in for the shared service on this Mac, so a test can sign in, go offline and come back.
 /// Everyone in it is fictional.
 final class LoopbackService: @unchecked Sendable {
+    /// Mina Saab, who shares MENASA with whoever signs in.
+    static let peer = "c0000000-0000-4000-8000-00000000ffff"
     struct Account { let email: String; let id: String; let name: String; var pass: String? }
     static let otherClub = "b2000000-0000-4000-8000-000000000001"
     static let recipientCount = 215
-    /// Mina Saab, who shares MENASA with whoever signs in.
-    static let peer = "c0000000-0000-4000-8000-00000000ffff"
 
     var account: Account
     private let queue = DispatchQueue(label: "loopback-service")
@@ -168,6 +168,10 @@ final class LoopbackService: @unchecked Sendable {
         }
     }
 
+    private func club(_ id: String, _ name: String) -> [String: String] {
+        ["id": id, "name": name, "fullName": name, "about": "", "accentHex": "#974A30"]
+    }
+    private func person(_ id: String, _ name: String) -> [String: String] { ["id": id, "name": name] }
     private func timestamp() -> String {
         let format = ISO8601DateFormatter()
         format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -178,10 +182,6 @@ final class LoopbackService: @unchecked Sendable {
         entry["recipient"] = recipient
         return entry
     }
-    private func club(_ id: String, _ name: String) -> [String: String] {
-        ["id": id, "name": name, "fullName": name, "about": "", "accentHex": "#974A30"]
-    }
-    private func person(_ id: String, _ name: String) -> [String: String] { ["id": id, "name": name] }
     private func academic(_ people: [[String: String]]) -> [[String: Any]] {
         let year = Calendar.current.component(.year, from: .now) + 2
         return people.map {
