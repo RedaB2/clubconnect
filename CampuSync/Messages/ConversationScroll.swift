@@ -8,8 +8,10 @@ struct ConversationScrollTarget: Equatable {
 /// Follows whether the end of a conversation is on screen. This measures all of it, because a lazy stack
 /// keeps rows that are off screen and drops others while it opens.
 private struct ConversationEnd: ViewModifier {
+    // The exact distance, not only whether it's short. SwiftUI drops changes within a frame,
+    // and the next movement then corrects it.
     private struct Position: Equatable {
-        let isVisible: Bool
+        let below: CGFloat
         let height: CGFloat
     }
 
@@ -20,19 +22,20 @@ private struct ConversationEnd: ViewModifier {
 
     func body(content: Content) -> some View {
         content.onGeometryChange(for: Position.self) { conversation in
-            guard let visible = conversation.bounds(of: .scrollView) else { return Position(isVisible: true, height: 0) }
-            // Scrolling to the last message can leave the space below it off screen.
-            return Position(isVisible: conversation.size.height <= visible.maxY + 40, height: visible.height)
+            guard let visible = conversation.bounds(of: .scrollView) else { return Position(below: 0, height: 0) }
+            return Position(below: (conversation.size.height - visible.maxY).rounded(), height: visible.height)
         } action: { position in
-            let shrank = position.height < height
+            // Scrolling to the last message can leave the space below it off screen.
+            let isVisible = position.below <= 40, shrank = position.height < height
             height = position.height
-            if !position.isVisible, atBottom, shrank {
+            guard isVisible != atBottom else { return }
+            if !isVisible, shrank {
                 // The keyboard covered it. The reader didn't move.
                 stay()
                 return
             }
-            atBottom = position.isVisible
-            if position.isVisible { reached() }
+            atBottom = isVisible
+            if isVisible { reached() }
         }
     }
 }
