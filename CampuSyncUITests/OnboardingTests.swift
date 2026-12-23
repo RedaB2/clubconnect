@@ -16,7 +16,7 @@ final class OnboardingTests: XCTestCase {
         let email = app.textFields["account-email"]
         email.tap()
         email.typeText("member@example.org")
-        XCTAssertFalse(app.buttons["Email me a sign-in link"].isEnabled)
+        XCTAssertFalse(app.buttons["Email me a code"].isEnabled)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["returning-sign-in"].tap()
         XCTAssertTrue(app.staticTexts["Welcome back"].exists)
@@ -39,7 +39,7 @@ final class OnboardingTests: XCTestCase {
         let email = app.textFields["account-email"]
         email.tap()
         email.typeText("alum@example.org")
-        XCTAssertTrue(app.buttons["Email me a sign-in link"].isEnabled)
+        XCTAssertTrue(app.buttons["Email me a code"].isEnabled)
         app.open(try XCTUnwrap(URL(string: "campusync://join/menasa")))
     }
 

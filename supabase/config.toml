@@ -4,7 +4,6 @@ project_id = "campusync"
 verify_jwt = false
 
 [auth]
-additional_redirect_urls = ["campusync://auth/callback", "clubconnect://auth/callback"]
 enable_anonymous_sign_ins = false
 
 [auth.email]
@@ -20,12 +19,13 @@ uri = "pg-functions://postgres/public/before_usc_signup"
 [auth.external.apple]
 enabled = false
 
+# Keep links out of this email. University mail scanners open them, which uses up the code too.
 [auth.email.template.confirmation]
-subject = "Verify your email for CampuSync"
+subject = "{{ .Token }} is your CampuSync code"
 content_path = "./supabase/templates/sign-in.html"
 
 [auth.email.template.magic_link]
-subject = "Your CampuSync sign-in link and code"
+subject = "{{ .Token }} is your CampuSync code"
 content_path = "./supabase/templates/sign-in.html"
 
 # Scheduler supplies a dedicated shared secret checked by the function.

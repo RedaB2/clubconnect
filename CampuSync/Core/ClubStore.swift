@@ -135,11 +135,6 @@ final class ClubStore {
         await enterVerifiedSession()
     }
 
-    func verifyEmailLink(_ url: URL) async throws {
-        try await auth.verifyEmailLink(url)
-        await enterVerifiedSession()
-    }
-
     private func enterVerifiedSession() async {
         accessGeneration = UUID()
         isPreview = false

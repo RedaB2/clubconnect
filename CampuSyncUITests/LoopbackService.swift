@@ -8,6 +8,7 @@ final class LoopbackService: @unchecked Sendable {
     struct Account { let email: String; let id: String; let name: String; var pass: String? }
     static let otherClub = "b2000000-0000-4000-8000-000000000001"
     static let recipientCount = 215
+    static let code = "123456"
 
     var account: Account
     private let queue = DispatchQueue(label: "loopback-service")
@@ -83,6 +84,9 @@ final class LoopbackService: @unchecked Sendable {
     private func respond(to name: String, _ input: [String: Any]) -> (Int, Any) {
         if refused.contains(name) { return (403, ["code": "42501", "message": "Not available to this account."]) }
         switch name {
+        case "otp": return (200, [:] as [String: Any])
+        case "verify" where input["token"] as? String != Self.code:
+            return (403, ["error_code": "otp_expired", "msg": "Token has expired or is invalid"])
         case "verify", "token":
             return (200, ["access_token": "fixture", "refresh_token": "fixture", "expires_in": 3600,
                           "user": ["email": account.email, "email_confirmed_at": "2026-01-01T00:00:00Z",
@@ -143,7 +147,7 @@ extension XCUIApplication {
         let code = textFields["account-otp"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
         code.tap()
-        code.typeText("123456")
+        code.typeText(LoopbackService.code)
         buttons["Verify email"].tap()
         XCTAssertTrue(buttons["home-member-pass"].firstMatch.waitForExistence(timeout: 12), debugDescription)
         launchArguments = settings

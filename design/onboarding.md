@@ -20,7 +20,7 @@ On the first ordinary visit, three swipeable pages show what someone can do in t
 2. See what it’s like to RSVP and carry a ticket to check-in on iPhone, including in Apple Wallet.
 3. Meet a fictional graduate and preview a conversation about life after USC.
 
-The examples are bundled with the app, so the introduction can open offline. Visitors can swipe or use the page controls. **Get started** on the third page opens account choices and remembers completion on that device. A restored account or an incoming club, event, or verification link takes the person to their destination immediately.
+The examples are bundled with the app, so the introduction can open offline. Visitors can swipe or use the page controls. **Get started** on the third page opens account choices and remembers completion on that device. A restored account or an incoming club or event link takes the person to their destination immediately.
 
 - A campus visitor verifies their USC address, creates a profile, then joins a club or creates one. Returning members can go straight to sign-in.
 - An alum can sign up with a personal email and save their profile before choosing any club. A link can point them toward a particular club. They can find another club, write an optional note, request admission, and check each decision independently.

@@ -1,14 +1,64 @@
 <!doctype html>
 <html lang="en">
-  <body style="margin:0;padding:24px;background:#fbf8f4;color:#291d19;font:16px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif">
-    <main style="max-width:460px;margin:0 auto;padding:24px;background:#ffffff;border:1px solid #f0e4d9;border-radius:16px">
-      <p style="margin:0;color:#291d19;font-size:20px;letter-spacing:-.5px;font-weight:600"><img src="https://redab2.github.io/clubconnect/icon.png" width="40" height="40" alt="" style="vertical-align:middle;border-radius:10px"> CampuSync</p>
-      <h1 style="font-size:26px;line-height:1.2;letter-spacing:-.6px">Verify your email</h1>
-      <p>Open this link on the iPhone or iPad where you requested it.</p>
-      <p><a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:10px 18px;border-radius:9px;background:#80523f;color:#fff;text-decoration:none;font-weight:600">Sign in to CampuSync</a></p>
-      <p>You can also use the following code in the app.</p>
-      <p style="font-size:27px;letter-spacing:4px"><strong>{{ .Token }}</strong></p>
-      <p style="font-size:14px;color:#80523f">The link and code expire in 10 minutes. If you didn’t request them, you can ignore this email.</p>
-    </main>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <meta name="supported-color-schemes" content="light dark">
+    <!-- Codes only. University mail scanners open links on arrival, which uses up the code. -->
+    <style>
+      @font-face {
+        font-family: "Bricolage Grotesque";
+        src: url("https://cdn.jsdelivr.net/gh/RedaB2/clubconnect@255ffd0db0b7d8737fa05e921d607b7b3960519e/docs/fonts/BricolageGrotesque-SemiBold.woff2") format("woff2");
+        font-weight: 600;
+      }
+      @media (max-width: 420px) {
+        .code { font-size: 46px !important; letter-spacing: 8px !important; padding-left: 8px !important; }
+        .title { font-size: 34px !important; }
+      }
+      @media (prefers-color-scheme: dark) {
+        .page { background: #291d19 !important; }
+        .ink { color: #fbf8f4 !important; }
+        .soft { color: #d9c5b6 !important; }
+        .notch { background: #291d19 !important; }
+      }
+    </style>
+  </head>
+  <body class="page" style="margin:0;padding:0;background:#fbf8f4">
+    <div style="display:none;max-height:0;overflow:hidden">Type it into the app in the next 10 minutes and you’re in.</div>
+    <table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" style="background:#fbf8f4">
+      <tr><td align="center" style="padding:32px 20px 40px">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:460px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
+          <tr><td style="padding:0 4px">
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+              <td><img src="https://cdn.jsdelivr.net/gh/RedaB2/clubconnect@255ffd0db0b7d8737fa05e921d607b7b3960519e/docs/icon.png" width="36" height="36" alt="" style="display:block;border-radius:10px"></td>
+              <td class="ink" style="padding-left:10px;color:#291d19;font-family:'Bricolage Grotesque',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:20px;font-weight:600;letter-spacing:-.4px">CampuSync</td>
+            </tr></table>
+            <h1 class="ink title" style="margin:28px 0 8px;color:#291d19;font-family:'Bricolage Grotesque',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:40px;line-height:1.05;font-weight:600;letter-spacing:-1.2px">Your people are waiting.</h1>
+            <p class="soft" style="margin:0 0 24px;color:#80523f;font-size:17px;line-height:1.5">Here’s your ticket in. Type this code into CampuSync.</p>
+          </td></tr>
+
+          <!-- The ticket: code on the stub, campus on the other side of the tear line. -->
+          <tr><td bgcolor="#80523f" align="center" style="background:#80523f;border-radius:24px 24px 0 0;padding:34px 12px 26px">
+            <div class="code" style="padding-left:10px;color:#ffffff;font-family:'Bricolage Grotesque',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:54px;line-height:1;font-weight:600;letter-spacing:10px;white-space:nowrap">{{ .Token }}</div>
+            <div style="padding-top:14px;color:#f0e4d9;font-size:15px;line-height:1.4">Good for 10 minutes</div>
+          </td></tr>
+          <tr><td bgcolor="#80523f" style="background:#80523f">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+              <td width="12" style="width:12px;font-size:0;line-height:0"><div class="notch" style="width:12px;height:24px;background:#fbf8f4;border-radius:0 12px 12px 0"></div></td>
+              <td style="padding:0 8px;font-size:0;line-height:0"><div style="height:0;border-top:2px dashed #c9a795"></div></td>
+              <td width="12" style="width:12px;font-size:0;line-height:0"><div class="notch" style="width:12px;height:24px;background:#fbf8f4;border-radius:12px 0 0 12px"></div></td>
+            </tr></table>
+          </td></tr>
+          <tr><td bgcolor="#80523f" style="background:#80523f;border-radius:0 0 24px 24px;padding:14px">
+            <img src="https://cdn.jsdelivr.net/gh/RedaB2/clubconnect@255ffd0db0b7d8737fa05e921d607b7b3960519e/docs/email/campus.jpg" width="432" alt="Friends talking on the campus steps" style="display:block;width:100%;height:auto;border-radius:12px;color:#f0e4d9;font-size:15px">
+          </td></tr>
+
+          <tr><td class="soft" style="padding:24px 4px 0;color:#80523f;font-size:14px;line-height:1.55">
+            Asked for more than one? Only the newest code works. If this wasn’t you, ignore this email and nothing will change.
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
   </body>
 </html>
