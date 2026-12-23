@@ -67,13 +67,16 @@ struct AccountField<Content: View>: View {
             .frame(maxWidth: .infinity, minHeight: AccountLayout.controlHeight, alignment: .leading)
             .background(theme.surface, in: AccountLayout.controlShape)
             .overlay {
-                AccountLayout.controlShape
-                    .strokeBorder(isFocused ? theme.accent : theme.restingStroke(contrast), lineWidth: isFocused ? 2 : 1)
-                    .allowsHitTesting(false)
+                ZStack {
+                    AccountLayout.controlShape.strokeBorder(theme.restingStroke(contrast), lineWidth: 1)
+                    // Only the stroke fades. Animating the whole field here would move it ahead of the title.
+                    AccountLayout.controlShape.strokeBorder(theme.accent, lineWidth: 2)
+                        .animation(.easeOut(duration: 0.15)) { $0.opacity(isFocused ? 1 : 0) }
+                }
+                .allowsHitTesting(false)
             }
             .contentShape(AccountLayout.controlShape)
             .onTapGesture(perform: onTap)
-            .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }
 
