@@ -540,10 +540,9 @@ final class ClubStore {
         if isPreview { return MemberPass(code: MemberPass.sampleCode, name: me.name) }
         let account = auth.accountEmail
         do {
-            var fresh = try JSONDecoder().decode(MemberPass.self, from: await rpc("my_member_pass", body: Data("{}".utf8)))
+            let fresh = try JSONDecoder().decode(MemberPass.self, from: await rpc("my_member_pass", body: Data("{}".utf8)))
             // A reply that crosses an account change belongs to the previous account.
             guard account == auth.accountEmail else { throw CancellationError() }
-            fresh.savedAt = .now
             auth.save(fresh)
             loadedPass = fresh
             return fresh

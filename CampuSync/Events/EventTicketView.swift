@@ -39,9 +39,9 @@ struct MemberPassContent: View {
                         .textSelection(.enabled).accessibilityIdentifier("member-pass-code")
                     Text("Show this code at any of your club events. The organizer can look up your RSVP and check you in.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    if error != nil, let savedAt = pass.savedAt {
+                    if error != nil {
                         // Issuing a Wallet pass needs the server too, so the note takes that button's place.
-                        Text("CampuSync couldn’t refresh your pass. This copy was saved \(savedAt.formatted(date: .abbreviated, time: .shortened)). The organizer’s scan confirms your membership and RSVP.")
+                        Text("Your pass works without a connection.")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                             .accessibilityIdentifier("saved-pass-note")
                     } else if store.isPreview || !PKAddPassesViewController.canAddPasses() {
@@ -67,6 +67,10 @@ struct MemberPassContent: View {
         .frame(maxWidth: .infinity).background(theme.canvas)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .onChange(of: store.phase) { _, phase in
+            // The club finished loading behind the pass, so Wallet can work again.
+            if error != nil, phase == .community || phase == .alumniClubs { Task { await load() } }
+        }
         .sheet(item: $walletSheet) { sheet in WalletPassPresenter(controller: sheet.controller) }
         .alert("Couldn’t open Wallet", isPresented: Binding(get: { walletError != nil }, set: { if !$0 { walletError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -74,9 +78,12 @@ struct MemberPassContent: View {
     }
 
     private func load() async {
-        error = nil
         if !store.isPreview { pass = store.loadedPass }
-        do { pass = try await store.memberPass() }
+        if pass == nil { error = nil }
+        do {
+            pass = try await store.memberPass()
+            error = nil
+        }
         catch {
             // The server's refusal also discards the saved copy.
             if !store.isPreview { pass = store.loadedPass }
