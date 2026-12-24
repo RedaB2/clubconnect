@@ -89,6 +89,9 @@ enum CampuSyncLettering {
 }
 
 struct CampuSyncMark: View {
+    var initial = BrandTheme.application.ink
+    var sync = BrandTheme.application.accent
+
     var body: some View {
         Canvas { context, size in
             let bounds = CampuSyncLettering.monogramBounds
@@ -96,8 +99,8 @@ struct CampuSyncMark: View {
             context.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
             context.scaleBy(x: side / bounds.width, y: side / bounds.height)
             context.translateBy(x: -bounds.minX, y: -bounds.minY)
-            context.fill(Path(CampuSyncLettering.initial), with: .color(BrandTheme.application.ink))
-            context.fill(Path(CampuSyncLettering.s), with: .color(BrandTheme.application.accent))
+            context.fill(Path(CampuSyncLettering.initial), with: .color(initial))
+            context.fill(Path(CampuSyncLettering.s), with: .color(sync))
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)

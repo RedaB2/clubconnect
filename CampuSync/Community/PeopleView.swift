@@ -273,9 +273,13 @@ struct SocialSectionHeading: View {
 struct DirectoryPersonRow: View {
     @Environment(\.brandTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
     let member: Member
     var showsInterests = false
     var shared: [ProfileInterest] = []
+    var portraitDiameter: CGFloat?
+    /// Shown in lighter ink while a new profile has no name yet.
+    var placeholderName = ""
 
     private var academicLine: String {
         let relationship: String
@@ -289,18 +293,18 @@ struct DirectoryPersonRow: View {
 
     var body: some View {
         HStack(alignment: typeSize.isAccessibilitySize ? .top : .center, spacing: 13) {
-            MemberPortrait(name: member.name, imageData: member.photoData, diameter: showsInterests ? 54 : 46)
+            MemberPortrait(name: member.name, imageData: member.photoData, diameter: portraitDiameter ?? (showsInterests ? 54 : 46))
             VStack(alignment: .leading, spacing: 4) {
-                Text(member.name)
+                Text(member.name.isEmpty ? placeholderName : member.name)
                     .font(.headline)
-                    .foregroundStyle(theme.ink)
+                    .foregroundStyle(member.name.isEmpty ? theme.placeholderInk(contrast) : theme.ink)
                 ForEach(member.boardTitles, id: \.self) { club in
                     Text("E-board · " + club).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
                 }
                 if !academicLine.isEmpty {
                     Text(academicLine)
                         .font(.subheadline)
-                        .foregroundStyle(theme.ink.opacity(0.8))
+                        .foregroundStyle(contrast == .increased ? theme.ink : theme.ink.opacity(0.8))
                 }
                 if showsInterests {
                     if !shared.isEmpty {

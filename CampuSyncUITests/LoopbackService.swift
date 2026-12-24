@@ -11,6 +11,8 @@ final class LoopbackService: @unchecked Sendable {
     static let code = "123456"
 
     var account: Account
+    /// Whether the account already belongs to the clubs in the catalog.
+    var joined = true
     private let queue = DispatchQueue(label: "loopback-service")
     private var listener: NWListener?
     private var requests: [(name: String, body: [String: Any])] = []
@@ -23,7 +25,12 @@ final class LoopbackService: @unchecked Sendable {
 
     init(account: Account) { self.account = account }
 
+    /// Call before launching the app. On a device the app talks to the live service whatever address it is
+    /// given, so a test would email real people. It skips there.
     func start() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("The stand-in service only works in the simulator.")
+        #else
         let listener = try NWListener(using: .tcp, on: port == 0 ? .any : NWEndpoint.Port(rawValue: port)!)
         let ready = DispatchSemaphore(value: 0)
         listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
@@ -36,6 +43,7 @@ final class LoopbackService: @unchecked Sendable {
         guard ready.wait(timeout: .now() + 5) == .success, let assigned = listener.port else { throw URLError(.cannotConnectToHost) }
         port = assigned.rawValue
         self.listener = listener
+        #endif
     }
 
     /// The app now finds nothing at this address.
@@ -95,11 +103,9 @@ final class LoopbackService: @unchecked Sendable {
             return (200, ["access_token": "fixture", "refresh_token": "fixture", "expires_in": 3600,
                           "user": ["email": account.email, "email_confirmed_at": "2026-01-01T00:00:00Z",
                                    "app_metadata": ["provider": "email"]]])
-        case "club_catalog":
-            return (200, [("menasa", "MENASA"), (Self.otherClub, "Rooftop Astronomy")].map {
-                ["club": club($0.0, $0.1), "joined": true, "isAdmin": false, "canJoin": true]
-            })
-        case "snapshot":
+        case "club_catalog": return (200, catalog)
+        case "alumni_workspace": return (200, ["profile": NSNull(), "applications": [], "catalog": catalog])
+        case "snapshot", "enroll_student":
             let id = input["c"] as? String ?? "menasa"
             return (200, ["club": club(id, id == "menasa" ? "MENASA" : "Rooftop Astronomy"), "events": [], "tickets": [],
                           "members": academic([person(account.id, account.name), person("c0000000-0000-4000-8000-00000000ffff", "Mina Saab")]),
@@ -120,6 +126,11 @@ final class LoopbackService: @unchecked Sendable {
         }
     }
 
+    private var catalog: [[String: Any]] {
+        [("menasa", "MENASA"), (Self.otherClub, "Rooftop Astronomy")].map {
+            ["club": club($0.0, $0.1), "joined": joined, "isAdmin": false, "canJoin": true]
+        }
+    }
     private func club(_ id: String, _ name: String) -> [String: String] {
         ["id": id, "name": name, "fullName": name, "about": "", "accentHex": "#974A30"]
     }
@@ -140,19 +151,14 @@ extension XCUIApplication {
         let settings = ["-campusync.active-club", "menasa", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         launchArguments = ["-CampuSyncFreshDemo"] + settings
         launch()
-        let returning = buttons["returning-sign-in"]
-        XCTAssertTrue(returning.waitForExistence(timeout: 12))
-        returning.tap()
         let address = textFields["account-email"]
-        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertTrue(address.waitForExistence(timeout: 12))
         address.tap()
         address.typeText(service.account.email)
         buttons["I already have a code"].tap()
         let code = textFields["account-otp"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
-        code.tap()
         code.typeText(LoopbackService.code)
-        buttons["Verify email"].tap()
         XCTAssertTrue(buttons["home-member-pass"].firstMatch.waitForExistence(timeout: 12), debugDescription)
         launchArguments = settings
     }

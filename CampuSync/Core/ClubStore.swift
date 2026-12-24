@@ -130,8 +130,10 @@ final class ClubStore {
 
     func requestCode(email: String) async throws { try await auth.requestCode(email: email) }
 
-    func verifyCode(email: String, code: String) async throws {
+    /// `onVerified` runs before the membership loads, while the sign-in screen is still showing.
+    func verifyCode(email: String, code: String, onVerified: () async -> Void) async throws {
         try await auth.verifyCode(email: email, code: code)
+        await onVerified()
         await enterVerifiedSession()
     }
 

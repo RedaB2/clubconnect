@@ -159,13 +159,12 @@ final class LeadershipTests: XCTestCase {
         app.launchEnvironment["CAMPUSYNC_LOCAL_API_URL"] = server
         app.launchArguments = ["-CampuSyncFreshDemo"]
         app.launch()
-        app.buttons["returning-sign-in"].tap()
+        XCTAssertTrue(app.textFields["account-email"].waitForExistence(timeout: 12))
         app.textFields["account-email"].tap()
         app.textFields["account-email"].typeText(email)
         app.buttons["I already have a code"].tap()
-        app.textFields["account-otp"].tap()
+        XCTAssertTrue(app.textFields["account-otp"].waitForExistence(timeout: 5))
         app.textFields["account-otp"].typeText(code)
-        app.buttons["Verify email"].tap()
         let profile = app.tabBars.buttons["Profile"]
         XCTAssertTrue(profile.waitForExistence(timeout: 20))
         profile.tap()

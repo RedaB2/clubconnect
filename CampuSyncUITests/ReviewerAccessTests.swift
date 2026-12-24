@@ -57,7 +57,7 @@ final class ReviewerAccessTests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["Profile"].waitForExistence(timeout: 8))
         leaveGuestCommunity(in: app)
         XCTAssertTrue(explore.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["returning-sign-in"].exists)
+        XCTAssertTrue(app.textFields["account-email"].exists)
     }
 
     private func leaveGuestCommunity(in app: XCUIApplication) {
