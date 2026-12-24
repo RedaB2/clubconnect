@@ -213,6 +213,14 @@ private struct AppRoot: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, store.phase == .community { Task { await store.refresh() } }
         }
+        // Messages written without a connection leave when it returns, whichever screen is open.
+        .task(id: scenePhase == .active && store.phase == .community && !store.isPreview) {
+            guard scenePhase == .active, store.phase == .community, !store.isPreview else { return }
+            while !Task.isCancelled {
+                try? await AccountMessageInbox(store: store, clubFilter: nil).deliverPending()
+                do { try await Task.sleep(for: .seconds(20)) } catch { return }
+            }
+        }
         .onChange(of: invitedMembership?.joined) { _, joined in
             guard joined == true else { return }
             if store.phase == .alumniClubs {

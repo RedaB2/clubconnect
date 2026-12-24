@@ -18,6 +18,13 @@ private struct MessageDestination: Hashable {
     func hash(into hasher: inout Hasher) { hasher.combine(club.id); hasher.combine(member?.id) }
 }
 
+private extension Optional<MessageDestination> {
+    var path: [MessageDestination] {
+        get { map { [$0] } ?? [] }
+        set { self = newValue.last }
+    }
+}
+
 struct MessagesView: View {
     @Environment(ClubStore.self) private var store
     @State private var filter: String?
@@ -37,6 +44,7 @@ private struct MessageInboxContent: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
     @Environment(\.scenePhase) private var scene
+    @Environment(\.horizontalSizeClass) private var width
     let clubs: [Club]
     @Binding var filter: String?
     @State private var page: [InboxConversation] = []
@@ -53,7 +61,6 @@ private struct MessageInboxContent: View {
     @State private var composing = false
     @State private var query = ""
     @State private var selected: MessageDestination?
-    @State private var compactColumn = NavigationSplitViewColumn.sidebar
     // Portrait iPads otherwise open on an empty conversation with the inbox hidden.
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var splitWidth: CGFloat = 0
@@ -80,108 +87,33 @@ private struct MessageInboxContent: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
-            List(selection: $selected) {
-                let chats = visibleChats
-                if !chats.isEmpty || previewProblem != nil { chatSection(chats) }
-                if let problem {
-                    Section {
-                        Label(problem, systemImage: "exclamationmark.circle")
-                        Button("Try again") { Task { await reload() } }
-                    }.listRowBackground(theme.surface)
+        Group {
+            if width == .compact {
+                // A collapsed split view tells a reopened conversation that it has left the screen, so it never loads.
+                NavigationStack(path: $selected.path) {
+                    inbox.navigationDestination(for: MessageDestination.self) { conversation($0) }
                 }
-                let filtered = visible
-                let unread = filtered.filter { $0.unread > 0 }
-                if !unread.isEmpty {
-                    Section {
-                        let byClub = Dictionary(grouping: unread, by: \.clubID)
-                        ForEach(clubs) { club in
-                            if let conversations = byClub[club.id] { conversationRows(conversations, showClub: true) }
-                        }
-                    } header: { heading("Direct messages") }
-                }
-                let read = Dictionary(grouping: filtered.filter { $0.unread == 0 }, by: \.clubID)
-                ForEach(clubs) { club in
-                    if let conversations = read[club.id] {
-                        Section { conversationRows(conversations, showClub: false) } header: {
-                            heading(unread.isEmpty && (clubs.count == 1 || filter != nil) ? "Direct messages" : club.name)
+            } else {
+                NavigationSplitView(columnVisibility: $columns) { inbox } detail: {
+                    Group {
+                        if let selected { conversation(selected) } else {
+                            ContentUnavailableView("Your conversations", systemImage: "bubble.left.and.bubble.right",
+                                description: Text("Select a conversation or write to a club member."))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.canvas)
                         }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
                 }
-                if filtered.isEmpty {
-                    if loading { ProgressView("Loading messages").listRowBackground(Color.clear) }
-                    else if !query.communityTrimmed.isEmpty && chats.isEmpty { ContentUnavailableView.search(text: query).listRowBackground(Color.clear) }
-                    else if problem == nil && query.communityTrimmed.isEmpty {
-                        ContentUnavailableView("No direct messages yet", systemImage: "bubble.left.and.bubble.right",
-                            description: Text(filter == nil ? "Start a conversation with someone in your clubs." : "Start a conversation in " + filterName + "."))
-                            .listRowBackground(Color.clear)
-                    }
-                }
-                if older {
-                    Button("Earlier conversations") { Task { await loadOlder() } }
-                        .disabled(busy).listRowBackground(theme.surface)
-                }
+                .navigationSplitViewStyle(.balanced)
             }
-            .listStyle(.insetGrouped)
-            .brandListBackground()
-            .navigationTitle("Messages")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Picker("Filter by club", selection: $filter) {
-                            Text("All clubs").tag(nil as String?)
-                            ForEach(clubs) { Text($0.name).tag(Optional($0.id)) }
-                        }
-                    } label: { Label(filterName, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.titleAndIcon) }
-                    .accessibilityLabel("Filter by club, " + filterName)
-                    .accessibilityIdentifier("inbox-club-filter")
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button("New message", systemImage: "square.and.pencil") { composing = true }
-                }
-            }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, club or latest message")
-            .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 520)
-            .refreshable { await reloadChats(); await reload() }
-            .task(id: scene == .active) {
-                guard scene == .active else { return }
-                // One bounded request for all previews, without opening a socket per club.
-                while !Task.isCancelled {
-                    await reloadChats()
-                    guard !store.isPreview else { return }
-                    do { try await Task.sleep(for: .seconds(30)) } catch { return }
-                }
-            }
-        } detail: {
-            Group {
-                if let selected {
-                    if let member = selected.member {
-                        MessageThreadView(member: member, club: selected.club) { await reload() }
-                            .id(selected)
-                    } else {
-                        CommunityChatView(club: selected.club) { latest in
-                            previewRequest = UUID()
-                            previews[selected.club.id] = latest
-                        }
-                        .brandScope(selected.club)
-                        .id(selected)
-                    }
-                } else {
-                    ContentUnavailableView("Your conversations", systemImage: "bubble.left.and.bubble.right",
-                        description: Text("Select a conversation or write to a club member."))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.canvas)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
         }
-        .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { splitWidth = $0 }
         .onChange(of: columns) { _, visible in
             // The system can collapse the inbox while the tab loads, leaving nothing to choose from.
             if visible != .all, selected == nil { columns = .all }
         }
         .onChange(of: selected) { _, next in
+            if next == nil { columns = .all }
             // Narrow iPad windows lay the inbox over the conversation. Move it aside once one is chosen.
             if next != nil, detailWidth > splitWidth - 200 { columns = .detailOnly }
         }
@@ -196,8 +128,100 @@ private struct MessageInboxContent: View {
             RecipientPicker(clubs: clubs, initialClubID: filter) { member, club in
                 composing = false
                 selected = MessageDestination(member: member, club: club)
-                compactColumn = .detail
             }
+        }
+    }
+
+    @ViewBuilder private func conversation(_ destination: MessageDestination) -> some View {
+        if let member = destination.member {
+            MessageThreadView(member: member, club: destination.club) { await reload() }
+                .id(destination)
+        } else {
+            CommunityChatView(club: destination.club) { latest in
+                previewRequest = UUID()
+                previews[destination.club.id] = latest
+            }
+            .brandScope(destination.club)
+            .id(destination)
+        }
+    }
+
+    private var inbox: some View {
+        Group {
+            if width == .compact { List { inboxRows } } else { List(selection: $selected) { inboxRows } }
+        }
+        .listStyle(.insetGrouped)
+        .brandListBackground()
+        .navigationTitle("Messages")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    Picker("Filter by club", selection: $filter) {
+                        Text("All clubs").tag(nil as String?)
+                        ForEach(clubs) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                } label: { Label(filterName, systemImage: "line.3.horizontal.decrease.circle").labelStyle(.titleAndIcon) }
+                .accessibilityLabel("Filter by club, " + filterName)
+                .accessibilityIdentifier("inbox-club-filter")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("New message", systemImage: "square.and.pencil") { composing = true }
+            }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, club or latest message")
+        .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 520)
+        .refreshable { await reloadChats(); await reload() }
+        .task(id: scene == .active) {
+            guard scene == .active else { return }
+            // One bounded request for all previews, without opening a socket per club.
+            while !Task.isCancelled {
+                await reloadChats()
+                guard !store.isPreview else { return }
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+    }
+
+    @ViewBuilder private var inboxRows: some View {
+        let chats = visibleChats
+        if !chats.isEmpty || previewProblem != nil { chatSection(chats) }
+        if let problem {
+            Section {
+                Label(problem, systemImage: "exclamationmark.circle")
+                Button("Try again") { Task { await reload() } }
+            }.listRowBackground(theme.surface)
+        }
+        let filtered = visible
+        let unread = filtered.filter { $0.unread > 0 }
+        if !unread.isEmpty {
+            Section {
+                let byClub = Dictionary(grouping: unread, by: \.clubID)
+                ForEach(clubs) { club in
+                    if let conversations = byClub[club.id] { conversationRows(conversations, showClub: true) }
+                }
+            } header: { heading("Direct messages") }
+        }
+        let read = Dictionary(grouping: filtered.filter { $0.unread == 0 }, by: \.clubID)
+        ForEach(clubs) { club in
+            if let conversations = read[club.id] {
+                Section { conversationRows(conversations, showClub: false) } header: {
+                    heading(unread.isEmpty && (clubs.count == 1 || filter != nil) ? "Direct messages" : club.name)
+                }
+            }
+        }
+        if filtered.isEmpty {
+            if loading { ProgressView("Loading messages").listRowBackground(Color.clear) }
+            else if !query.communityTrimmed.isEmpty && chats.isEmpty { ContentUnavailableView.search(text: query).listRowBackground(Color.clear) }
+            else if problem == nil && query.communityTrimmed.isEmpty {
+                ContentUnavailableView("No direct messages yet", systemImage: "bubble.left.and.bubble.right",
+                    description: Text(filter == nil ? "Start a conversation with someone in your clubs." : "Start a conversation in " + filterName + "."))
+                    .listRowBackground(Color.clear)
+            }
+        }
+        if older {
+            Button("Earlier conversations") { Task { await loadOlder() } }
+                .disabled(busy).listRowBackground(theme.surface)
         }
     }
 

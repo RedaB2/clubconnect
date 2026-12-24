@@ -10,6 +10,8 @@ final class ClubStore {
     var notice: String?
     /// Hides deleted polls and announcements at once, even if a refresh that started earlier still returns them.
     var deletedPosts: Set<String> = []
+    /// IDs of messages on their way to the server, whichever screen is sending them.
+    var sendingMessages: Set<String> = []
     var showAccountDeleted = false
     var suggestedName = ""
     private(set) var alumniProfile: Member?
@@ -719,6 +721,12 @@ final class ClubStore {
             throw ClubFailure("CampuSync couldn’t complete this request. Please try again.")
         }
         return data
+    }
+
+    /// The server read the message and turned it down, so sending it again unchanged can't succeed.
+    static func isRefusal(_ error: Error) -> Bool {
+        guard let code = (error as? ServerError)?.code else { return false }
+        return code == "42501" || code.hasPrefix("22") || code.hasPrefix("23")
     }
 
     private struct ServerError: Decodable, LocalizedError {

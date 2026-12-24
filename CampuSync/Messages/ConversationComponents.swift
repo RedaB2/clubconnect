@@ -6,11 +6,14 @@ struct MessageComposer: View {
     let recipientLabel: String
     var isCommunity = false
     let problem: String?
-    let retry: () -> Void
+    /// Nil when trying again can't help.
+    let retry: (() -> Void)?
     let send: () -> Void
 
+    // Counts what is sent, without the spaces around it.
+    private var isTooLong: Bool { draft.communityTrimmed.unicodeScalars.count > 4000 }
     private var canSend: Bool {
-        !draft.communityTrimmed.isEmpty && draft.unicodeScalars.count <= 4000
+        !draft.communityTrimmed.isEmpty && !isTooLong
     }
 
     var body: some View {
@@ -19,7 +22,7 @@ struct MessageComposer: View {
                 HStack {
                     Text(problem).font(.footnote)
                     Spacer()
-                    Button("Retry", action: retry)
+                    if let retry { Button("Retry", action: retry) }
                 }
             }
             HStack(alignment: .bottom, spacing: 3) {
@@ -50,7 +53,7 @@ struct MessageComposer: View {
                 RoundedRectangle(cornerRadius: 25).strokeBorder(theme.ink.opacity(0.2), lineWidth: 1)
                     .allowsHitTesting(false)
             }
-            if draft.unicodeScalars.count > 4000 { Text("Messages can contain up to 4,000 characters.").font(.caption) }
+            if isTooLong { Text("Messages can contain up to 4,000 characters.").font(.caption) }
         }
         .frame(maxWidth: 710)
         .padding(.horizontal, 14).padding(.vertical, 7)

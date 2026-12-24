@@ -5,6 +5,8 @@ import XCTest
 /// A stand-in for the shared service on this Mac, so a test can sign in, go offline and come back.
 /// Everyone in it is fictional.
 final class LoopbackService: @unchecked Sendable {
+    /// Mina Saab, who shares MENASA with whoever signs in.
+    static let peer = "c0000000-0000-4000-8000-00000000ffff"
     struct Account { let email: String; let id: String; let name: String; var pass: String? }
     static let otherClub = "b2000000-0000-4000-8000-000000000001"
     static let recipientCount = 215
@@ -18,6 +20,11 @@ final class LoopbackService: @unchecked Sendable {
     private var requests: [(name: String, body: [String: Any])] = []
     private var queries: [String: String] = [:]
     private var refused: Set<String> = []
+    private var failing: Set<String> = []
+    private var loseNextReply = false
+    private var refusedText: String?
+    private var direct: [[String: Any]] = []
+    private var chat: [[String: Any]] = []
     private var held: String?
     private var waiting: [(Bool) -> Void] = []
     private(set) var port: UInt16 = 0
@@ -53,6 +60,23 @@ final class LoopbackService: @unchecked Sendable {
     }
 
     func refuse(_ name: String) { queue.sync { _ = refused.insert(name) } }
+    /// Answers with a server error until `recover()`, as during an outage.
+    func fail(_ name: String) { queue.sync { _ = failing.insert(name) } }
+    func recover(losingNextReply: Bool = false) { queue.sync { failing = []; loseNextReply = losingNextReply } }
+    /// Turns down any message with this text, every time it's sent.
+    func refuse(text: String) { queue.sync { refusedText = text } }
+    /// Mina writes to the signed-in person.
+    func receive(_ body: String) { queue.sync { direct.append(message(UUID().uuidString.lowercased(), from: Self.peer, to: account.id, body)) } }
+    func receiveInChat(_ body: String) {
+        queue.sync {
+            var entry = message(UUID().uuidString.lowercased(), from: Self.peer, to: nil, body)
+            entry["clubID"] = "menasa"
+            entry["senderName"] = "Mina Saab"
+            chat.append(entry)
+        }
+    }
+    /// What the service stored, which can differ from what was sent to it.
+    func stored(_ body: String) -> [[String: Any]] { queue.sync { (direct + chat).filter { $0["body"] as? String == body } } }
     /// Leaves requests with this name unanswered, like a very weak signal, until they are released.
     func hold(_ name: String) { queue.sync { held = name } }
     func release(failing: Bool = false) {
@@ -84,7 +108,11 @@ final class LoopbackService: @unchecked Sendable {
             requests.append((name, input))
             if target.count > 1 { queries[name] = String(target[1]) }
             let answer = { (failing: Bool) in
-                let (status, reply) = failing ? (500, ["message": "Unavailable"]) : self.respond(to: name, input)
+                let (status, reply) = failing || self.failing.contains(name) ? (500, ["message": "Unavailable"]) : self.respond(to: name, input)
+                if self.loseNextReply, name.hasPrefix("send_") {
+                    self.loseNextReply = false
+                    return connection.cancel()
+                }
                 let content = try! JSONSerialization.data(withJSONObject: reply, options: .fragmentsAllowed)
                 let headers = "HTTP/1.1 \(status) Reply\r\nContent-Type: application/json\r\nContent-Length: \(content.count)\r\nConnection: close\r\n\r\n"
                 connection.send(content: Data(headers.utf8) + content, completion: .contentProcessed { _ in connection.cancel() })
@@ -108,7 +136,7 @@ final class LoopbackService: @unchecked Sendable {
         case "snapshot", "enroll_student":
             let id = input["c"] as? String ?? "menasa"
             return (200, ["club": club(id, id == "menasa" ? "MENASA" : "Rooftop Astronomy"), "events": [], "tickets": [],
-                          "members": academic([person(account.id, account.name), person("c0000000-0000-4000-8000-00000000ffff", "Mina Saab")]),
+                          "members": academic([person(account.id, account.name), person(Self.peer, "Mina Saab")]),
                           "myID": account.id, "isAdmin": false, "role": "member"])
         case "my_member_pass":
             guard let pass = account.pass else { return (500, ["message": "Unavailable"]) }
@@ -121,7 +149,35 @@ final class LoopbackService: @unchecked Sendable {
             let start = everyone.firstIndex { $0["id"] == input["after_id"] as? String }.map { $0 + 1 } ?? 0
             return (200, ["total": everyone.count, "members": academic(Array(everyone[start...].prefix(40)))])
         case "announcement_board": return (200, ["pushEnabled": true, "posts": []])
-        case "account_message_inbox", "community_chat_previews", "club_polls": return (200, [])
+        case "send_message", "send_community_message":
+            let id = input["message_id"] as? String ?? "", body = input["content"] as? String ?? ""
+            if body == refusedText { return (400, ["code": "22023", "message": "This message can’t be delivered."]) }
+            if let known = (direct + chat).first(where: { $0["id"] as? String == id }) { return (200, known) }
+            var entry = message(id, from: account.id, to: input["peer"] as? String, body)
+            if name == "send_message" { direct.append(entry) } else {
+                entry["clubID"] = input["c"]
+                entry["senderName"] = account.name
+                chat.append(entry)
+            }
+            return (200, entry)
+        case "message_history", "community_chat_history":
+            let all = name == "message_history" ? direct : chat
+            let end = all.firstIndex { $0["id"] as? String == input["cursor_id"] as? String } ?? all.endIndex
+            return (200, Array(all[..<end].suffix(40)))
+        case "read_messages":
+            guard let last = direct.firstIndex(where: { $0["id"] as? String == input["through_id"] as? String }) else {
+                return (400, ["code": "22023", "message": "Conversation position is unavailable."])
+            }
+            for i in direct.indices[...last] where direct[i]["recipient"] as? String == account.id && direct[i]["readAt"] == nil {
+                direct[i]["readAt"] = timestamp()
+            }
+            return (200, NSNull())
+        case "account_message_inbox":
+            guard let latest = direct.last, input["cursor_id"] as? String == nil else { return (200, []) }
+            let unread = direct.filter { $0["recipient"] as? String == account.id && $0["readAt"] == nil }.count
+            return (200, [["clubID": "menasa", "member": academic([person(Self.peer, "Mina Saab")])[0], "latest": latest, "unread": unread]])
+        case "community_chat_previews": return (200, Array(chat.suffix(1)))
+        case "club_polls": return (200, [])
         default: return (404, ["message": "Not part of this fixture."])
         }
     }
@@ -135,6 +191,16 @@ final class LoopbackService: @unchecked Sendable {
         ["id": id, "name": name, "fullName": name, "about": "", "accentHex": "#974A30"]
     }
     private func person(_ id: String, _ name: String) -> [String: String] { ["id": id, "name": name] }
+    private func timestamp() -> String {
+        let format = ISO8601DateFormatter()
+        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return format.string(from: .now)
+    }
+    private func message(_ id: String, from sender: String, to recipient: String?, _ body: String) -> [String: Any] {
+        var entry = ["id": id, "sender": sender, "body": body, "sentAt": timestamp()]
+        entry["recipient"] = recipient
+        return entry
+    }
     private func academic(_ people: [[String: String]]) -> [[String: Any]] {
         let year = Calendar.current.component(.year, from: .now) + 2
         return people.map {
