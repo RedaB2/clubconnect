@@ -164,7 +164,7 @@ final class MessageDeliveryTests: XCTestCase {
         let button = app.buttons["Sign out"]
         for _ in 0..<6 where !(button.exists && button.isHittable) { app.swipeUp() }
         button.tap()
-        XCTAssertTrue(app.buttons["returning-sign-in"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(app.buttons["explore-demo"].waitForExistence(timeout: 30), app.debugDescription)
     }
 
     private func checkRefused(_ label: String, operation: String, meanwhile: () -> Void = {}) {
