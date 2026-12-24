@@ -15,7 +15,7 @@ enum PilotConfiguration {
     static let key = "sb_publishable_3T7X3ftKs5fML8x2mzY5jw_TTrkhTUf"
     static let invitePage = URL(string: "https://redab2.github.io/clubconnect/")!
 
-    // Invitations and verification emails sent before the rename still open the app.
+    // Invitations sent before the rename still open the app.
     static func handlesAppURL(_ url: URL) -> Bool {
         switch url.scheme?.lowercased() {
         case "campusync", "clubconnect": return true

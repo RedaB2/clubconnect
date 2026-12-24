@@ -236,15 +236,6 @@ private struct AppRoot: View {
             }
         }
         .onOpenURL { url in
-            if PilotConfiguration.handlesAppURL(url), url.host == "auth", url.path == "/callback" {
-                didFinishIntroduction = true
-                launchPhase = .finished
-                Task {
-                    do { try await store.verifyEmailLink(url) }
-                    catch { store.notice = error.localizedDescription }
-                }
-                return
-            }
             guard let link = Invitation(url) else { return }
             didFinishIntroduction = true
             launchPhase = .finished

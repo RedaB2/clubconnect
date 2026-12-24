@@ -155,7 +155,7 @@ private struct EmailEntryView: View {
     }
 
     private var instruction: String {
-        if awaitingVerification { return "Open the link on this device, or enter the six-digit code from the same email." }
+        if awaitingVerification { return "Enter the six-digit code we just sent you." }
         switch kind {
         case .campus: return "Use your USC address to join your campus community."
         case .returning: return "Use the email address you signed up with."
@@ -200,7 +200,7 @@ private struct EmailEntryView: View {
                 .focused($focused, equals: .email).submitLabel(.go)
                 .onSubmit { send() }.disabled(busy)
                 .accessibilityIdentifier("account-email")
-            AccountAction("Email me a sign-in link") { send() }.disabled(normalized == nil || busy)
+            AccountAction("Email me a code") { send() }.disabled(normalized == nil || busy)
             if normalized != nil {
                 Button("I already have a code") {
                     email = normalized ?? email

@@ -8,11 +8,13 @@ final class LoopbackService: @unchecked Sendable {
     struct Account { let email: String; let id: String; let name: String; var pass: String? }
     static let otherClub = "b2000000-0000-4000-8000-000000000001"
     static let recipientCount = 215
+    static let code = "123456"
 
     var account: Account
     private let queue = DispatchQueue(label: "loopback-service")
     private var listener: NWListener?
     private var requests: [(name: String, body: [String: Any])] = []
+    private var queries: [String: String] = [:]
     private var refused: Set<String> = []
     private var held: String?
     private var waiting: [(Bool) -> Void] = []
@@ -52,6 +54,7 @@ final class LoopbackService: @unchecked Sendable {
             waiting = []
         }
     }
+    func query(_ name: String) -> String? { queue.sync { queries[name] } }
     func calls(_ name: String) -> [[String: Any]] { queue.sync { requests.filter { $0.name == name }.map(\.body) } }
 
     private func receive(_ connection: NWConnection, _ received: Data) {
@@ -66,10 +69,12 @@ final class LoopbackService: @unchecked Sendable {
                 .flatMap { Int($0.split(separator: ":")[1].trimmingCharacters(in: .whitespaces)) } ?? 0
             let body = bytes[split.upperBound...]
             guard body.count >= length else { return done ? connection.cancel() : receive(connection, bytes) }
-            let path = head[0].split(separator: " ")[1].split(separator: "?")[0]
+            let target = head[0].split(separator: " ")[1].split(separator: "?")
+            let path = target[0]
             let name = String(path.split(separator: "/").last ?? "")
             let input = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
             requests.append((name, input))
+            if target.count > 1 { queries[name] = String(target[1]) }
             let answer = { (failing: Bool) in
                 let (status, reply) = failing ? (500, ["message": "Unavailable"]) : self.respond(to: name, input)
                 let content = try! JSONSerialization.data(withJSONObject: reply, options: .fragmentsAllowed)
@@ -83,6 +88,9 @@ final class LoopbackService: @unchecked Sendable {
     private func respond(to name: String, _ input: [String: Any]) -> (Int, Any) {
         if refused.contains(name) { return (403, ["code": "42501", "message": "Not available to this account."]) }
         switch name {
+        case "otp": return (200, [:] as [String: Any])
+        case "verify" where input["token"] as? String != Self.code:
+            return (403, ["error_code": "otp_expired", "msg": "Token has expired or is invalid"])
         case "verify", "token":
             return (200, ["access_token": "fixture", "refresh_token": "fixture", "expires_in": 3600,
                           "user": ["email": account.email, "email_confirmed_at": "2026-01-01T00:00:00Z",
@@ -143,7 +151,7 @@ extension XCUIApplication {
         let code = textFields["account-otp"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
         code.tap()
-        code.typeText("123456")
+        code.typeText(LoopbackService.code)
         buttons["Verify email"].tap()
         XCTAssertTrue(buttons["home-member-pass"].firstMatch.waitForExistence(timeout: 12), debugDescription)
         launchArguments = settings

@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Security
 
@@ -9,6 +8,8 @@ final class PilotAuth {
     private var generation = UUID()
 
     init() {
+        // Earlier builds saved a pending email link here. Nothing reads it now.
+        try? Keychain.remove(suffix: ".pkce")
         if let bytes = try? Keychain.read() {
             session = try? JSONDecoder().decode(Session.self, from: bytes)
             if session == nil { try? Keychain.remove() }
@@ -32,33 +33,11 @@ final class PilotAuth {
         return email
     }
 
-    // The hosted pilot already allows this callback, including before its CampuSync configuration rolls out.
-    private static let redirect = "clubconnect://auth/callback"
-
+    // The email carries only a code. University mail scanners open every link in a message, and
+    // Supabase's link and code share one token, so a link let the scanner use up both on arrival.
     func requestCode(email raw: String) async throws {
         guard let email = Self.normalizedEmail(raw) else { throw ClubFailure("Enter a valid email address.") }
-        let bytes = (0..<32).map { _ in UInt8.random(in: .min ... .max) }
-        let verifier = bytes.map { String(format: "%02x", $0) }.joined()
-        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-        // Save before sending so a verification link can resume after an app restart.
-        let pending = PendingSignIn(email: email, verifier: verifier, createdAt: .now)
-        let previous = try Keychain.read(suffix: ".pkce")
-        let pendingData = try JSONEncoder().encode(pending)
-        try Keychain.save(pendingData, suffix: ".pkce")
-        do {
-            _ = try await request(path: "otp", query: ["redirect_to": Self.redirect], body: [
-                "email": email, "code_challenge": challenge, "code_challenge_method": "s256"
-            ])
-        } catch let response as AuthResponseError where (400..<500).contains(response.status) {
-            // A refused resend (e.g. rate-limit) must not invalidate the previous email on this device.
-            if (try? Keychain.read(suffix: ".pkce")) == pendingData {
-                if let previous { try Keychain.save(previous, suffix: ".pkce") }
-                else { try Keychain.remove(suffix: ".pkce") }
-            }
-            throw response
-        }
+        _ = try await request(path: "otp", query: [:], body: ["email": email])
     }
 
     func verifyCode(email raw: String, code: String) async throws {
@@ -67,23 +46,6 @@ final class PilotAuth {
         let attempt = beginSessionChange()
         let reply = try await request(path: "verify", query: [:], body: ["type": "email", "email": email, "token": code])
         try persist(reply, for: attempt, expectedEmail: email)
-        try? Keychain.remove(suffix: ".pkce")
-    }
-
-    func verifyEmailLink(_ url: URL) async throws {
-        guard PilotConfiguration.handlesAppURL(url), url.host == "auth", url.path == "/callback",
-              let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value,
-              !code.isEmpty, let bytes = try Keychain.read(suffix: ".pkce"),
-              let pending = try? JSONDecoder().decode(PendingSignIn.self, from: bytes),
-              Date().timeIntervalSince(pending.createdAt) < 15 * 60 else {
-            throw ClubFailure("Open the latest sign-in email on the device where you requested it, or request a new email.")
-        }
-        let attempt = beginSessionChange()
-        let reply = try await request(path: "token", query: ["grant_type": "pkce"], body: [
-            "auth_code": code, "code_verifier": pending.verifier
-        ])
-        try persist(reply, for: attempt, expectedEmail: pending.email)
-        try? Keychain.remove(suffix: ".pkce")
     }
 
     func accessToken() async throws -> String {
@@ -117,7 +79,6 @@ final class PilotAuth {
         _ = beginSessionChange()
         try Keychain.remove(suffix: Self.passSuffix)
         try Keychain.remove()
-        try? Keychain.remove(suffix: ".pkce")
         session = nil
         if let token {
             // Device sign-out is immediate, including offline. Revoke this session on the server when reachable.
@@ -204,12 +165,6 @@ final class PilotAuth {
         }
     }
 
-    private struct PendingSignIn: Codable {
-        let email: String
-        let verifier: String
-        let createdAt: Date
-    }
-
     private struct TokenResponse: Decodable {
         let access_token: String
         let refresh_token: String
@@ -240,7 +195,8 @@ final class PilotAuth {
 
         var errorDescription: String? {
             if code == "email_address_not_authorized" { return "The pilot’s email service cannot deliver to this address yet. Contact your club organizer." }
-            if code == "otp_expired" || code == "flow_state_not_found" { return "This sign-in has expired. Request a new email and use the latest one." }
+            // The service answers a mistyped code and an old one the same way.
+            if code == "otp_expired" { return "That code didn’t work. Check the latest email, or send a new code." }
             if status == 429 { return "Too many sign-in attempts. Try again in a moment." }
             if status >= 500 { return "The sign-in service is temporarily unavailable. Try again shortly." }
             return "CampuSync couldn’t verify your sign-in. Try signing in again."
