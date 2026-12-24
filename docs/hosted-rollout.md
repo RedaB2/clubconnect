@@ -1,6 +1,6 @@
 # Hosted database rollout
 
-Status on December 23, 2026: the hosted database has all 27 migrations through `20261223040000`. The app release still needs the steps under [Before the new build ships](#before-the-new-build-ships).
+Status on December 23, 2026: the hosted database has all 29 migrations through `20261223060000`, and every line of `verify.sql` says `ok`. Nothing is waiting to be applied. What is left is under [Functions and push](#functions-and-push).
 
 ## What was applied
 
@@ -18,7 +18,14 @@ Hosted already had the 18 migrations through `20261130050000`, and its schema ma
 | `20261223030000` | Interest list and shared communities |
 | `20261223040000` | Photo checks, smaller push batches, late check-in |
 
-The live schema matches the rehearsed one on all 461 functions, tables, columns, constraints, indexes, triggers and policies. Existing rows are unchanged. There were no members, events, tickets or photos to migrate.
+Two more followed the same day:
+
+| Version | Adds |
+| --- | --- |
+| `20261223050000` | Paged, searchable message recipients |
+| `20261223060000` | Reports and post deletion |
+
+After the first nine, the live schema matched the rehearsed one on all 461 functions, tables, columns, constraints, indexes, triggers and policies. Existing rows were unchanged. There were no members, events, tickets or photos to migrate.
 
 ## Limits for app builds already installed
 
@@ -27,17 +34,15 @@ The live schema matches the rehearsed one on all 461 functions, tables, columns,
 
 In the rehearsal, the other writes and reads tested from those builds kept working. Organizers and members need the new build before the next event with check-in.
 
-## Before the new build ships
+## Functions and push
 
-| Item | On hosted now | To do |
+| Item | On hosted now | Still to do |
 | --- | --- | --- |
-| `member-pass` function | Not deployed | Deploy it with the `WALLET_*` secrets in the [README](../README.md#shared-service). Until then, the new build can’t add passes to Apple Wallet. |
-| `announcement-push` function | Not deployed | Follow [Deploying remote push](club-announcements.md#deploying-remote-push). Posts appear in the app without it, but no alerts are sent. |
-| Push schedule | Cron and `pg_net` are off, Vault is empty | Part of the same guide |
-| `event-pass` function | Active | Retire it when the new build ships |
-| Realtime | Channel policies are in place | Test messages and club chat between two signed-in devices |
-
-Secrets and email settings were not checked.
+| `member-pass` function | Deployed, same code as the repository. Refuses signed-out requests | Add a pass to Apple Wallet from a signed-in iPhone. The `WALLET_*` secrets haven't been checked |
+| `announcement-push` function | Deployed, same code as the repository. Its APNs key loads | Send an alert to a real device. None is registered yet |
+| Push schedule | Runs every minute and succeeds | Nothing |
+| `event-pass` function | Active, unused by builds 8 and later | Retire it |
+| Realtime | Direct messages and club chat work between two simulators | Test on two real phones |
 
 ## Checking and repeating
 
@@ -45,7 +50,7 @@ Secrets and email settings were not checked.
 
 ```sh
 supabase/rollout/rehearse.sh 20261130050000   # this rollout
-supabase/rollout/rehearse.sh 20261223040000   # the next one, once newer migrations exist
+supabase/rollout/rehearse.sh 20261223060000   # the next one, once newer migrations exist
 ```
 
 For the hosted project, run these in the SQL editor. They are read-only and return no member data.
