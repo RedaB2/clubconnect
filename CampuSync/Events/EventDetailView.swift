@@ -156,7 +156,7 @@ struct EventDetailView: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
-                    .background(.regularMaterial)
+                    .background(theme.canvas)
             }
         }
     }

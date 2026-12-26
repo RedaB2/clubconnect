@@ -43,7 +43,16 @@ struct CampuSyncApp: App {
             AppRoot()
                 .environment(store)
                 .brandScope()
+                .preferredColorScheme(testAppearance)
         }
+    }
+
+    /// Lets a UI test check dark mode. Changing the simulator's setting from a test only takes effect after it ends.
+    private var testAppearance: ColorScheme? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-CampuSyncDarkAppearance") { return .dark }
+        #endif
+        return nil
     }
 }
 

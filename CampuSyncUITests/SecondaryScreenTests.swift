@@ -43,8 +43,7 @@ final class SecondaryScreenTests: XCTestCase {
         app.buttons["Switch club, MENASA"].tap()
         app.buttons["Campus Cinema"].tap()
         XCTAssertTrue(app.buttons["Switch club, MENASA"].waitForNonExistence(timeout: 5))
-        // The longer name doesn't fit beside the tabs on iPad, where iPadOS moves the menu into "More".
-        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertTrue(app.buttons["Switch club, Campus Cinema"].exists) }
+        XCTAssertTrue(app.buttons["Switch club, Campus Cinema"].isHittable, "The menu stays in the bar, also beside the tabs on iPad.")
         XCTAssertTrue(reminder.waitForExistence(timeout: 5))
         reminder.tap()
         XCTAssertTrue(app.buttons["review-ownership-accept"].waitForExistence(timeout: 5))

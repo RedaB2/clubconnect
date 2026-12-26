@@ -37,6 +37,9 @@ final class RecipientListTests: XCTestCase {
         app.buttons["Clear text"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Stargazer 001"].waitForExistence(timeout: 5))
 
+        // On a small iPhone the keyboard covers the middle of the list, where the other swipes start.
+        app.buttons["Stargazer 001"].swipeUp()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Scrolling the list puts the keyboard away.")
         let last = app.buttons["Stargazer 215"]
         for _ in 0..<60 where !last.exists { app.swipeUp(velocity: .fast) }
         XCTAssertTrue(last.waitForExistence(timeout: 5))
@@ -67,6 +70,7 @@ final class RecipientListTests: XCTestCase {
         // The inbox behind the sheet offers its own retry.
         func retry() -> XCUIElement? { app.buttons.matching(identifier: "Try again").allElementsBoundByIndex.last { $0.isHittable } }
         XCTAssertTrue(app.buttons["Stargazer 001"].waitForExistence(timeout: 5), "People already loaded stay available.")
+        search.typeText("\n")
         for _ in 0..<15 where retry() == nil { app.swipeUp(velocity: .fast) }
         let button = try XCTUnwrap(retry())
         try service.start()

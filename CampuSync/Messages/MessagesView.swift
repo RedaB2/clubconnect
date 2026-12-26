@@ -107,6 +107,8 @@ private struct MessageInboxContent: View {
                 .navigationSplitViewStyle(.balanced)
             }
         }
+        // The split view leaves the area around the iPad tab bar to whatever is behind it.
+        .background(theme.canvas.ignoresSafeArea())
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { splitWidth = $0 }
         .onChange(of: columns) { _, visible in
             // The system can collapse the inbox while the tab loads, leaving nothing to choose from.
@@ -494,6 +496,7 @@ private struct RecipientPicker: View {
             }
             .listStyle(.insetGrouped)
             .brandListBackground()
+            .scrollDismissesKeyboard(.immediately)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name or major")
             .navigationTitle("New message")
             .navigationBarTitleDisplayMode(.large)
