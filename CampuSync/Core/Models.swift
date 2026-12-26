@@ -134,6 +134,30 @@ struct EventMemberStatus: Decodable {
     let status: Status
 }
 
+/// Someone who may no longer be in any of your clubs, so only the name that was kept is known.
+struct NamedPerson: Identifiable, Codable, Hashable {
+    let id: String
+    let name: String
+}
+
+struct EventAttendance: Codable, Hashable {
+    let eventID: String
+    var going: Int
+    var checkedIn: Int
+
+    /// "12 RSVPs", or "12 RSVPs · 3 checked in" once people arrive.
+    var summary: String {
+        guard going > 0 else { return "No RSVPs yet" }
+        return (going == 1 ? "1 RSVP" : "\(going.formatted()) RSVPs") + (checkedIn > 0 ? " · \(checkedIn.formatted()) checked in" : "")
+    }
+}
+
+struct EventAttendee: Identifiable, Codable, Hashable {
+    let id: String
+    let name: String
+    var checkedIn: Bool
+}
+
 struct CommunityState: Codable {
     var club: Club
     var members: [Member]
@@ -146,6 +170,15 @@ struct CommunityState: Codable {
     var sampleAnnouncementBoard: AnnouncementBoardData?
     var sampleLeadership: SampleLeadership?
     var samplePolls: [CommunityPoll]? = nil
+    /// Everyone you have blocked, in any club.
+    var blockedIDs: [String]? = nil
+    var ownerID: String? = nil
+    var adminIDs: [String]? = nil
+    /// Only for the owner and admins.
+    var attendance: [EventAttendance]? = nil
+    /// Everyone else's RSVPs, by event. Yours are in `tickets`.
+    var sampleRSVPs: [String: [EventAttendee]]? = nil
+    var sampleRemoved: [NamedPerson]? = nil
 
     static let pilot = Club(id: "menasa", name: "MENASA",
         fullName: "Middle Eastern and North African Association",
@@ -179,6 +212,9 @@ struct CommunityState: Codable {
             return ClubEvent(id: id, title: title, summary: summary, location: place, startsAt: start, endsAt: start.addingTimeInterval(5400), category: category,
                              postedAt: now.addingTimeInterval(-Double(abs(days)) * 1800))
         }
+        func attendees(_ ids: [String], arrived: Bool = false) -> [EventAttendee] {
+            people.filter { ids.contains($0.id) }.map { EventAttendee(id: $0.id, name: $0.name, checkedIn: arrived) }
+        }
         return Self(club: pilot, members: people, events: [
             event("a1000000-0000-4000-8000-000000000001", 2, 16, "Coffee at the Majlis", "Join us around the table for Arabic coffee, mint tea, and a few rounds of backgammon. Bring a friend or come on your own.", "Student Union · Courtyard", "Social"),
             event("a1000000-0000-4000-8000-000000000002", 6, 18, "After graduation", "Meet MENASA alumni for a small-group conversation about finding your first role and building a community beyond campus.", "Alumni Hall · Room 204", "Alumni"),
@@ -190,7 +226,11 @@ struct CommunityState: Codable {
                ClubAnnouncement(id: UUID(), title: "Meet your alumni mentor",
                                 body: "We’re pairing students with alumni for a monthly coffee chat. Message the board with a field you’re curious about by Friday.",
                                 postedAt: now.timeIntervalSince1970 - 7200)
-           ]))
+           ]), sampleRSVPs: [
+               "a1000000-0000-4000-8000-000000000001": attendees(["demo-lina", "demo-omar", "demo-yasmin"]),
+               "a1000000-0000-4000-8000-000000000002": attendees(["demo-samir", "demo-yasmin"]),
+               "a1000000-0000-4000-8000-000000000004": attendees(["demo-lina", "demo-omar"], arrived: true) + attendees(["demo-samir"])
+           ])
     }
 }
 

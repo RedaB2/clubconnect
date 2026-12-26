@@ -55,4 +55,29 @@ final class PollTests: XCTestCase {
         app.tapAfterTyping(app.buttons["post-poll"])
         XCTAssertTrue(app.staticTexts["Pick a day"].waitForExistence(timeout: 5))
     }
+
+    func testFailedVoteSaysSoAndCanBeRepeated() throws {
+        continueAfterFailure = false
+        let service = LoopbackService(account: .init(email: "ada.moreno@example.com", id: "c0000000-0000-4000-8000-00000000aaaa",
+                                                     name: "Ada Moreno", pass: "ada-pass"))
+        service.hasPosts = true
+        try service.start()
+        defer { service.stop() }
+        let app = XCUIApplication()
+        app.signIn(to: service)
+        let option = app.buttons["poll-" + LoopbackService.poll + "-option-0"]
+        XCTAssertTrue(option.waitForExistence(timeout: 8), app.debugDescription)
+        app.reveal(option)
+        service.fail("vote_poll")
+        option.tap()
+        let reply = app.descendants(matching: .any)["account-reply"].firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(option.isSelected)
+        app.reveal(reply)
+        keep("Vote not saved")
+        service.recover()
+        option.tap()
+        XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 8), app.debugDescription)
+        XCTAssertFalse(reply.exists)
+    }
 }

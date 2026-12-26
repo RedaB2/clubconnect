@@ -9,6 +9,7 @@ struct MyProfileView: View {
     @State private var redeeming = false
     @State private var confirmingDeletion = false
     @State private var managingOwnership = false
+    @State private var showingBlocked = false
     @State private var busy = false
     @State private var problem: String?
 
@@ -23,6 +24,7 @@ struct MyProfileView: View {
                         Label("Redeem organizer invitation", systemImage: "envelope.badge.person.crop")
                     }
                 }
+                Button { showingBlocked = true } label: { Label("Blocked people", systemImage: "hand.raised") }
                 Button {
                     perform { try await store.leaveSession() }
                 } label: {
@@ -62,6 +64,7 @@ struct MyProfileView: View {
             .sheet(isPresented: $showingMemberPass) { MemberPassView() }
             .sheet(isPresented: $editing) { ProfileEditor(member: store.me) }
             .sheet(isPresented: $managingOwnership) { OwnedClubsBeforeDeletion() }
+            .sheet(isPresented: $showingBlocked) { BlockedPeopleView() }
             .sheet(isPresented: $redeeming) { OrganizerInvitationView() }
             .alert("Couldn’t update account", isPresented: Binding(
                 get: { problem != nil }, set: { if !$0 { problem = nil } }
@@ -226,10 +229,13 @@ struct MemberProfile<Footer: View>: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.brandTheme) private var theme
     let member: Member
+    /// The club that both people belong to, which isn't always the open one. Nil for the open one.
+    let club: Club?
     @ViewBuilder var footer: () -> Footer
 
-    init(member: Member, @ViewBuilder footer: @escaping () -> Footer) {
+    init(member: Member, club: Club? = nil, @ViewBuilder footer: @escaping () -> Footer) {
         self.member = member
+        self.club = club
         self.footer = footer
     }
 
@@ -245,7 +251,9 @@ struct MemberProfile<Footer: View>: View {
                     }
                     VStack(spacing: 20) {
                         identity
-                        if member.id != store.me.id { footer() }
+                        if member.id != store.me.id {
+                            if store.isBlocked(member.id) { BlockedNotice(member: member) } else { footer() }
+                        }
                         if !member.bio.isEmpty {
                             ProfileGroup("About") { Text(member.bio).textSelection(.enabled) }
                         }
@@ -267,6 +275,7 @@ struct MemberProfile<Footer: View>: View {
                             ProfileGroup("Experience") { Text(member.experience).textSelection(.enabled) }
                         }
                         if member.id == store.me.id { footer() }
+                        else { ProfileActions(member: member, club: club ?? store.club) }
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -309,7 +318,7 @@ struct MemberProfile<Footer: View>: View {
 }
 
 extension MemberProfile where Footer == EmptyView {
-    init(member: Member) { self.init(member: member) { EmptyView() } }
+    init(member: Member, club: Club? = nil) { self.init(member: member, club: club) { EmptyView() } }
 }
 
 private struct ProfileGroup<Content: View>: View {

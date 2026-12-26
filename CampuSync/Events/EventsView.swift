@@ -106,7 +106,7 @@ struct EventsView: View {
                 ForEach(events) { event in
                     if event.id != events.first?.id { Divider().padding(.leading, 76) }
                     Button { showEvent(event.id) } label: {
-                        EventListRow(event: event, ticket: store.tickets.first { $0.eventID == event.id })
+                        EventListRow(event: event, ticket: store.tickets.first { $0.eventID == event.id }, attendance: store.attendance(of: event.id))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("event-\(event.id)")
@@ -167,6 +167,10 @@ private struct FeaturedEventCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Label(event.location, systemImage: "mappin")
                     .font(.subheadline).foregroundStyle(Color.primary.opacity(0.68))
+                if let attendance = store.attendance(of: event.id) {
+                    Label(attendance.summary, systemImage: "person.2")
+                        .font(.subheadline).foregroundStyle(Color.primary.opacity(0.68))
+                }
             }
             .padding(18)
         }
@@ -182,6 +186,8 @@ private struct EventListRow: View {
     let event: ClubEvent
 
     let ticket: EventTicket?
+    /// Only for organizers.
+    let attendance: EventAttendance?
 
     private var summary: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -195,6 +201,9 @@ private struct EventListRow: View {
             Text(event.location).font(.subheadline).foregroundStyle(Color.primary.opacity(0.68))
             Text(event.startsAt.formatted(date: .omitted, time: .shortened))
                 .font(.caption).foregroundStyle(Color.primary.opacity(0.68))
+            if let attendance {
+                Text(attendance.summary).font(.caption.weight(.semibold)).foregroundStyle(Color.primary.opacity(0.68))
+            }
         }
     }
 

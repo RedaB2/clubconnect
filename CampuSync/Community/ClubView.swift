@@ -120,7 +120,7 @@ struct ClubView: View {
                 if route.clubID == store.club.id {
                     switch route {
                     case .club(let id):
-                        CurrentClubView(onShowEvents: onShowEvents) { eventID in path.append(.event(club: id, event: eventID)) }
+                        CurrentClubView(onShowEvents: onShowEvents, openEvent: { path.append(.event(club: id, event: $0)) }, onLeft: { path = [] })
                             .id(id)
                             .brandScope(store.club)
                     case .event(_, let eventID):
@@ -317,8 +317,13 @@ private struct CurrentClubView: View {
     @State private var leadership = false
     @State private var creatingEvent = false
     @State private var reviewingApplications = false
+    @State private var showingRemoved = false
+    @State private var confirmingLeave = false
+    @State private var leaving = false
     var onShowEvents: () -> Void
     var openEvent: (String) -> Void
+    /// Back to the list of clubs.
+    var onLeft: () -> Void
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { clock in
@@ -336,6 +341,7 @@ private struct CurrentClubView: View {
         .sheet(isPresented: $reviewingApplications) {
             AlumniReviewQueue(club: store.club).brandScope(store.club)
         }
+        .sheet(isPresented: $showingRemoved) { RemovedPeopleView(club: store.club) }
     }
 
     private func clubPage(at now: Date) -> some View {
@@ -392,6 +398,7 @@ private struct CurrentClubView: View {
                             }
                         }.accessibilityIdentifier("review-alumni-requests")
                         Button("Club leadership") { leadership = true }
+                        Button("Removed members") { showingRemoved = true }
                     }
                 } header: { Text("Your role") } footer: {
                     Text("Member view hides the organizer tools for this club. You can switch back here.")
@@ -418,9 +425,41 @@ private struct CurrentClubView: View {
                     }
                 }
             }.listRowBackground(theme.surface)
+            Section {
+                if store.isClubOwner {
+                    Text("You own this club. Hand it to someone else in Club leadership before you leave.")
+                        .font(.subheadline).foregroundStyle(theme.ink.opacity(0.76))
+                } else {
+                    Button(leaving ? "Leaving…" : "Leave " + store.club.name) { confirmingLeave = true }
+                        .disabled(leaving)
+                        .accessibilityIdentifier("leave-club")
+                        .confirmationDialog("Leave \(store.club.name)?", isPresented: $confirmingLeave, titleVisibility: .visible) {
+                            Button("Leave club", role: .destructive, action: leave)
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text(store.isAlumniAccount
+                                ? "Your RSVPs, votes and messages in this club are deleted, including direct messages. To come back, you ask an organizer again."
+                                : "Your RSVPs, votes and messages in this club are deleted, including direct messages.")
+                        }
+                }
+            }.listRowBackground(theme.surface)
         }
         .brandListBackground()
         .refreshable { await store.refresh() }
+    }
+
+    private func leave() {
+        guard !leaving else { return }
+        leaving = true
+        let club = store.club
+        Task {
+            defer { leaving = false }
+            do {
+                try await store.leaveClub(club.id)
+                onLeft()
+            } catch is CancellationError { return }
+            catch { store.notice = error.localizedDescription }
+        }
     }
 }
 
