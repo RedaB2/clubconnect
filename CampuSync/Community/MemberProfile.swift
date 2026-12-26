@@ -84,68 +84,140 @@ private struct OwnedClubsBeforeDeletion: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Club?
+    @State private var problem: String?
 
     var body: some View {
+        let owned = store.catalog.filter { $0.isOwner == true }
         NavigationStack {
-            List {
-                Section {
-                    ForEach(store.catalog.filter { $0.isOwner == true }) { entry in
-                        Button(entry.club.name) { selected = entry.club }
+            AccountPage(title: owned.isEmpty ? "Nothing left to hand over." : "Hand over your \(owned.count == 1 ? "club" : "clubs") first.",
+                        detail: owned.isEmpty ? "No club depends on you now. You can delete your account from Profile."
+                            : "Your account can’t be deleted while you own a club.",
+                        navigationTitle: "Club ownership", reply: problem.map { .problem($0) }) {
+                if !owned.isEmpty {
+                    AccountHeading("Clubs you own")
+                    VStack(spacing: 10) {
+                        ForEach(owned) { entry in
+                            Button { selected = entry.club } label: {
+                                AccountClubCard(club: entry.club, detail: nextStep(for: entry)) { DisclosureMark() }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(entry.club.name).accessibilityValue(nextStep(for: entry))
+                        }
                     }
-                } header: { Text("Clubs you own") } footer: {
-                    Text("Before deleting your account, transfer each club to a current student and wait for them to accept. If you are the only member, you can close the club.")
+                    AccountHeading("What to do")
+                    VStack(alignment: .leading, spacing: 14) {
+                        NumberedStep(1, owned.count == 1 ? "Open the club above." : "Open each club above.")
+                        NumberedStep(2, "Choose a current student to take over. If you’re the only member, you can close the club instead.")
+                        NumberedStep(3, "Once they accept, come back and delete your account.")
+                    }
+                    .accountCard()
                 }
+            } actions: {}
+            .refreshable {
+                do { try await store.reloadCatalog(); problem = nil }
+                catch is CancellationError {}
+                catch { problem = error.localizedDescription }
             }
-            .navigationTitle("Club ownership")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(item: $selected) { ClubLeadershipView(club: $0) }
         }
+        // It concerns several clubs, so none of them lends it a color.
+        .brandScope()
+    }
+
+    private func nextStep(for entry: ClubListing) -> String {
+        if entry.outgoingOwnership == true { return "Waiting for your successor to accept" }
+        return entry.memberCount == 1 ? "You’re the only member" : "Choose a successor"
+    }
+}
+
+private struct DisclosureMark: View {
+    @Environment(\.brandTheme) private var theme
+
+    var body: some View {
+        Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(theme.accent)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct NumberedStep: View {
+    @Environment(\.brandTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 28
+    let number: Int
+    let text: String
+
+    init(_ number: Int, _ text: String) {
+        self.number = number
+        self.text = text
+    }
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            Text(number, format: .number).font(.subheadline.weight(.semibold)).foregroundStyle(theme.accent)
+                .frame(width: side, height: side).background(theme.wash, in: Circle())
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct OrganizerInvitationView: View {
-    @Environment(\.brandTheme) private var theme
     @Environment(ClubStore.self) private var store
+    @Environment(\.brandTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dismiss) private var dismiss
     @State private var code = ""
     @State private var submitting = false
-    @State private var problem: String?
+    @State private var needs = AccountNeeds<Place>()
+    @FocusState private var typing: Place?
+
+    private enum Place { case code }
+
+    private var missing: [AccountNeed<Place>] {
+        code.communityTrimmed.isEmpty ? [.init(.code, "Enter your invitation code first.", typing: .code)] : []
+    }
 
     var body: some View {
+        let need = needs.shown(missing)
         NavigationStack {
-            Form {
-                Section {
-                    SecureField("Invitation code", text: $code)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                } footer: {
-                    Text("Use the one-time code provided by your club to manage events and club settings.")
-                }.listRowBackground(theme.surface)
+            AccountPage(title: "Organizer invitation",
+                        detail: "Use the one-time code your club gave you to manage its events and settings.",
+                        reply: needs.failure.map { .problem($0) }, typing: typing, need: need,
+                        attempt: needs.attempt, isBusy: submitting) {
+                AccountLabeled(label: "Invitation code", place: .code, need: need) {
+                    AccountField(isFocused: typing == .code, onTap: { typing = .code }) {
+                        SecureField("Invitation code", text: $code, prompt: Text("One-time code").foregroundStyle(theme.placeholderInk(contrast)))
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .submitLabel(.go).onSubmit(redeem).focused($typing, equals: .code)
+                            .accessibilityLabel("Invitation code").accessibilityHint(need?.request ?? "")
+                    }
+                }
+                .padding(.top, 24)
+            } actions: {
+                AccountAction("Redeem", busyTitle: submitting ? "Redeeming…" : nil, action: redeem)
             }
-            .brandListBackground()
-            .navigationTitle("Organizer invitation")
-            .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(submitting)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(submitting) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Redeem") {
-                        guard !submitting else { return }
-                        submitting = true
-                        Task {
-                            defer { submitting = false }
-                            do {
-                                try await store.claimOrganizer(code.communityTrimmed)
-                                dismiss()
-                            } catch { problem = error.localizedDescription }
-                        }
-                    }
-                    .disabled(submitting || code.communityTrimmed.isEmpty)
-                }
             }
-            .alert("Couldn’t redeem invitation", isPresented: Binding(
-                get: { problem != nil }, set: { if !$0 { problem = nil } }
-            )) { Button("OK") {} } message: { Text(problem ?? "") }
+            .onChange(of: code) { needs.failure = nil }
+        }
+    }
+
+    private func redeem() {
+        guard !submitting else { return }
+        if let need = needs.ask(missing) { typing = need.typing; return }
+        submitting = true
+        typing = nil
+        Task {
+            defer { submitting = false }
+            do {
+                try await store.claimOrganizer(code.communityTrimmed)
+                dismiss()
+            } catch { needs.failure = error.localizedDescription }
         }
     }
 }
@@ -323,6 +395,7 @@ private struct ProfileCommunities: View {
 
 struct ProfileEditor: View {
     @Environment(\.brandTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Member
@@ -331,7 +404,10 @@ struct ProfileEditor: View {
     @State private var interests: [ProfileInterest]
     @State private var loadingImage = false
     @State private var saving = false
-    @State private var problem: String?
+    @State private var needs = AccountNeeds<Place>()
+    @FocusState private var typing: Place?
+
+    fileprivate enum Place { case photo, name, major, bio, interests, graduation, year, standing, experience }
 
     init(member: Member) {
         _draft = State(initialValue: member)
@@ -341,76 +417,103 @@ struct ProfileEditor: View {
     }
 
     private var edited: Bool { draft != original || interests != initialTopics }
-    private var nameTooLong: Bool { draft.name.communityTrimmed.unicodeScalars.count > 100 }
+
+    private var missing: [AccountNeed<Place>] {
+        var needs: [AccountNeed<Place>] = []
+        let name = draft.name.communityTrimmed
+        if loadingImage { needs.append(.init(.photo, "Your photo is still loading. Try again in a moment.", typing: nil)) }
+        if name.isEmpty { needs.append(.init(.name, "Add your name first.", typing: .name)) }
+        if name.unicodeScalars.count > 100 {
+            needs.append(.init(.name, "Use a name of up to 100 characters.", typing: .name, isPressing: true))
+        }
+        if interests != initialTopics, interests.count > ProfileInterest.limit {
+            needs.append(.init(.interests, "Choose up to \(ProfileInterest.limit) interests.", typing: nil))
+        }
+        let years = GraduationTerm.validYears
+        if let year = draft.graduationYear, !years.contains(year) {
+            needs.append(.init(.graduation, "Enter a year between \(String(years.lowerBound)) and \(String(years.upperBound)).", typing: .year, isPressing: true))
+        } else if draft.graduationTerm == nil || draft.graduationYear == nil {
+            needs.append(.init(.graduation, "Add your graduation term and year.", typing: draft.graduationTerm == nil ? nil : .year))
+        } else if store.isAlumniAccount, draft.effectiveKind() != .alumni {
+            needs.append(.init(.graduation, "Alumni profiles need a graduation that has already passed.", typing: nil, isPressing: true))
+        } else if !draft.hasCompleteAcademicProfile() {
+            needs.append(.init(.standing, "Choose your class standing.", typing: nil))
+        }
+        return needs
+    }
 
     var body: some View {
+        let need = needs.shown(missing)
         NavigationStack {
-            Form {
-                Section {
-                    AdaptivePhotoRow {
-                        MemberPortrait(name: draft.name, imageData: draft.photoData, diameter: 72)
-                        CommunityPhotoPicker(label: "Choose photo", removalLabel: "Remove photo", data: $draft.photoData, isLoading: $loadingImage)
-                    }
-                    .padding(.vertical, 5)
-                }.listRowBackground(theme.surface)
-                Section {
-                    TextField("Name", text: $draft.name).textContentType(.name)
-                    TextField("Major", text: $draft.major)
-                    TextField("About you", text: $draft.bio, axis: .vertical)
-                        .lineLimit(2...6)
-                } header: { Text("Profile") } footer: {
-                    if nameTooLong { Text("Use up to 100 characters for your name.").foregroundStyle(.red) }
-                }.listRowBackground(theme.surface)
-                Section {
-                    NavigationLink {
-                        InterestPicker(selection: $interests, hasOlderEntries: draft.interests.count != initialTopics.count)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Label("Interests", systemImage: "sparkles").font(.headline)
-                            Text(interests.isEmpty ? "Find people with shared interests" : interests.map(\.rawValue).joined(separator: " · "))
-                                .font(.subheadline).foregroundStyle(.secondary)
+            AccountPage(title: "Edit profile", detail: "Members of your clubs see this.",
+                        reply: needs.failure.map { .problem($0) }, typing: typing, need: need,
+                        attempt: needs.attempt, isBusy: saving) {
+                VStack(alignment: .leading, spacing: 18) {
+                    AccountLabeled(label: "", place: .photo, need: need) {
+                        AdaptivePhotoRow {
+                            MemberPortrait(name: draft.name, imageData: draft.photoData, diameter: 72)
+                            CommunityPhotoPicker(label: "Choose photo", removalLabel: "Remove photo", data: $draft.photoData, isLoading: $loadingImage)
                         }
+                        .accountCard()
                     }
-                    .accessibilityIdentifier("edit-interests")
-                }.listRowBackground(theme.surface)
-                GraduationFields(term: $draft.graduationTerm, year: $draft.graduationYear, standing: $draft.classStanding, alumniOnly: store.isAlumniAccount)
+                    AccountTextField(label: "Name", text: $draft.name, place: .name, focus: $typing, prompt: "Your name", need: need)
+                        .textContentType(.name).textInputAutocapitalization(.words)
+                    AccountTextField(label: "Major", text: $draft.major, place: .major, focus: $typing, prompt: "What you study or studied")
+                    AccountTextField(label: "About you", text: $draft.bio, place: .bio, focus: $typing,
+                                     prompt: "A line or two for clubmates", lines: 2...6)
+                    interestsField(need)
+                }
+                .padding(.top, 20)
+                GraduationFields(term: $draft.graduationTerm, year: $draft.graduationYear, standing: $draft.classStanding,
+                                 alumniOnly: store.isAlumniAccount, focus: $typing, need: need)
                 if store.me.effectiveKind() == .student, draft.effectiveKind() == .alumni,
                    store.catalog.contains(where: { $0.isAdmin }) {
-                    Section {
-                        Text(store.catalog.contains { $0.isOwner == true }
-                             ? "Saving this graduation term ends your admin access. You can still choose a successor for each club you own."
-                             : "Saving this graduation term ends your club admin roles.")
-                    }.listRowBackground(theme.surface)
+                    AccountReply(message: .hint(store.catalog.contains { $0.isOwner == true }
+                        ? "Saving this graduation term ends your admin access. You can still choose a successor for each club you own."
+                        : "Saving this graduation term ends your club admin roles."))
+                        .padding(.top, 10)
                 }
-                Section("Experience") {
-                    TextField("What you’ve worked on", text: $draft.experience, axis: .vertical)
-                        .lineLimit(3...8)
-                }.listRowBackground(theme.surface)
+                AccountTextField(label: "Experience", text: $draft.experience, place: .experience, focus: $typing,
+                                 prompt: "What you’ve worked on", lines: 3...8)
+                    .padding(.top, 26)
+            } actions: {
+                AccountAction("Save", busyTitle: saving ? "Saving…" : nil, action: save)
             }
-            .brandListBackground()
-            .navigationTitle("Edit profile")
-            .navigationBarTitleDisplayMode(.inline)
-            .disabled(saving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: edited).disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(saving || loadingImage || draft.name.communityTrimmed.isEmpty || nameTooLong ||
-                                  (interests != initialTopics && interests.count > ProfileInterest.limit) ||
-                                  !draft.hasCompleteAcademicProfile() || (store.isAlumniAccount && draft.effectiveKind() != .alumni) || !GraduationTerm.validYears.contains(draft.graduationYear ?? 0))
-                }
             }
             .keepsUnsavedChanges(edited, saving: saving)
-            .alert("Couldn’t save profile", isPresented: Binding(
-                get: { problem != nil }, set: { if !$0 { problem = nil } }
-            )) { Button("OK") {} } message: { Text(problem ?? "") }
+            .onChange(of: draft) { needs.failure = nil }
+            .onChange(of: interests) { needs.failure = nil }
+        }
+    }
+
+    private func interestsField(_ need: AccountNeed<Place>?) -> some View {
+        let chosen = interests.map(\.rawValue).joined(separator: " · ")
+        return AccountLabeled(label: "Interests", place: .interests, need: need) {
+            NavigationLink {
+                InterestPicker(selection: $interests, hasOlderEntries: draft.interests.count != initialTopics.count)
+            } label: {
+                HStack(spacing: 8) {
+                    Text(chosen.isEmpty ? "Find people who share them" : chosen)
+                        .foregroundStyle(chosen.isEmpty ? theme.placeholderInk(contrast) : theme.ink)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(theme.accent)
+                }
+                .accountShell()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Interests").accessibilityValue(chosen.isEmpty ? "None chosen" : chosen)
+            .accessibilityIdentifier("edit-interests")
         }
     }
 
     private func save() {
-        guard !saving, let kind = draft.effectiveKind(), draft.hasCompleteAcademicProfile(),
-              !store.isAlumniAccount || kind == .alumni,
-              GraduationTerm.validYears.contains(draft.graduationYear ?? 0) else { return }
+        guard !saving else { return }
+        if let need = needs.ask(missing) { typing = need.typing; return }
+        guard let kind = draft.effectiveKind() else { return }
+        typing = nil
         var update = draft
         update.kind = kind
         if kind == .alumni { update.classStanding = nil }
@@ -428,60 +531,67 @@ struct ProfileEditor: View {
                     try await store.saveProfile(update)
                 }
                 dismiss()
-            } catch { problem = error.localizedDescription }
+            } catch { needs.failure = error.localizedDescription }
             saving = false
         }
     }
 }
 
-struct GraduationFields: View {
-    @Environment(\.brandTheme) private var theme
+private struct GraduationFields: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var term: GraduationTerm?
     @Binding var year: Int?
     @Binding var standing: ClassStanding?
-    var alumniOnly = false
+    let alumniOnly: Bool
+    let focus: FocusState<ProfileEditor.Place?>.Binding
+    let need: AccountNeed<ProfileEditor.Place>?
+    @State private var yearText = ""
 
     private var kind: MemberKind? {
         guard let term, let year, GraduationTerm.validYears.contains(year) else { return nil }
         return term.kind(year: year)
     }
 
+    private var note: String {
+        if alumniOnly { return "Choose a graduation term that has already ended." }
+        let now = kind.map { $0 == .student ? "Clubmates see you as a student. " : "Clubmates see you as an alum. " } ?? ""
+        return now + GraduationTerm.cutoffDescription
+    }
+
     var body: some View {
-        Section {
-            Picker("Graduation term", selection: $term) {
-                Text("Choose term").tag(nil as GraduationTerm?)
-                ForEach(GraduationTerm.allCases, id: \.self) { term in
-                    Text(term.title).tag(Optional(term))
-                }
-            }
-            LabeledContent("Graduation year") {
-                TextField("YYYY", value: $year, format: .number.grouping(.never))
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .accessibilityLabel("Graduation year")
-                    .accessibilityIdentifier("graduation-year-input")
-            }
-            if let kind {
-                LabeledContent("Membership", value: kind.communityTitle)
-                if kind == .student && !alumniOnly {
-                    Picker("Class standing", selection: $standing) {
-                        Text("Choose standing").tag(nil as ClassStanding?)
-                        ForEach(ClassStanding.allCases, id: \.self) { standing in
-                            Text(standing.title).tag(Optional(standing))
-                        }
+        let needsStanding = kind == .student && !alumniOnly
+        VStack(alignment: .leading, spacing: 0) {
+            AccountHeading("Graduation")
+            AccountLabeled(label: "", place: .graduation, need: need) {
+                let pair = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 18)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: 10))
+                pair {
+                    AccountLabeled(label: "Graduation term", place: "term") {
+                        AccountMenuField(prompt: "Term", label: "Graduation term", selection: $term,
+                                         options: GraduationTerm.allCases, title: \.title)
                     }
+                    AccountTextField(label: "Graduation year", text: $yearText, place: .year, focus: focus, prompt: "Year",
+                                     identifier: "graduation-year-input")
+                        .keyboardType(AccountLayout.digitKeyboard)
                 }
             }
-        } header: {
-            Text("Graduation")
-        } footer: {
-            if let year, !GraduationTerm.validYears.contains(year) {
-                Text("Enter a year from \(GraduationTerm.validYears.lowerBound.formatted(.number.grouping(.never))) through \(GraduationTerm.validYears.upperBound.formatted(.number.grouping(.never))).")
-            } else if alumniOnly {
-                Text("Choose a graduation term that has already ended.")
-            } else {
-                Text(GraduationTerm.cutoffDescription)
+            if needsStanding {
+                AccountLabeled(label: "Class standing", place: .standing, need: need) {
+                    AccountMenuField(prompt: "Class standing", label: "Class standing", selection: $standing,
+                                     options: ClassStanding.allCases, title: \.title)
+                }
+                .padding(.top, 18)
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
-        }.listRowBackground(theme.surface)
+            AccountNote(note)
+        }
+        .animation(AccountLayout.change(reduceMotion: reduceMotion), value: needsStanding)
+        .onAppear { if yearText.isEmpty { yearText = year.map(String.init) ?? "" } }
+        .onChange(of: yearText) { _, text in
+            let digits = String(text.compactMap(\.wholeNumberValue).map(String.init).joined().prefix(8))
+            if digits != text { yearText = digits }
+            // A year that is too long is out of range. Cutting it to four digits would save a different one.
+            year = digits.count >= 4 ? Int(digits) : nil
+        }
     }
 }

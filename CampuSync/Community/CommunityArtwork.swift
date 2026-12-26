@@ -87,6 +87,7 @@ struct AdaptiveLabel: View {
 }
 
 struct CommunityPhotoPicker: View {
+    @Environment(\.brandTheme) private var theme
     let label: String
     let removalLabel: String
     @Binding var data: Data?
@@ -97,7 +98,7 @@ struct CommunityPhotoPicker: View {
 
     var body: some View {
         let pickerTitle = isLoading ? "Loading image…" : label
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             PhotosPicker(selection: $selected, matching: .images) {
                 AdaptiveLabel(title: pickerTitle, systemImage: "photo.on.rectangle")
             }
@@ -108,11 +109,9 @@ struct CommunityPhotoPicker: View {
                 }
                 .disabled(isLoading)
             }
-            if let problem {
-                Text(problem).font(.footnote).foregroundStyle(.secondary)
-            }
+            AccountReply(message: problem.map { .problem($0) })
         }
-        .buttonStyle(.borderless).multilineTextAlignment(.leading)
+        .buttonStyle(AccountTextActionStyle()).foregroundStyle(theme.accent)
         .task(id: selected) {
             guard let selected else {
                 isLoading = false

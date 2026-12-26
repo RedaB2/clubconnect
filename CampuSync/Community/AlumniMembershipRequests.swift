@@ -18,80 +18,89 @@ struct AlumniApplicationSheet: View {
     let onSubmitted: () -> Void
     @State private var note = ""
     @State private var busy = false
-    @State private var problem: String?
+    @State private var needs = AccountNeeds<Place>()
     @State private var confirmingWithdrawal = false
+    @FocusState private var typing: Place?
+
+    private enum Place { case note }
 
     private var request: AlumniApplication? {
         store.alumniApplications.filter { $0.clubID == club.id }.max { $0.submittedAt < $1.submittedAt }
     }
 
+    private var missing: [AccountNeed<Place>] {
+        note.count > 300 ? [.init(.note, "Shorten your note to 300 characters.", typing: .note, isPressing: true)] : []
+    }
+
     var body: some View {
+        let open = store.catalog.first { $0.id == club.id }?.canJoin == true
+        let canApply = open && request?.status != .pending && request?.status != .approved
+        let need = canApply ? needs.shown(missing) : nil
         NavigationStack {
-            let open = store.catalog.first { $0.id == club.id }?.canJoin == true
-            let canApply = open && request?.status != .pending && request?.status != .approved
-            let theme = BrandTheme(club: club)
-            Form {
-                Section {
-                    HStack(spacing: 12) {
-                        ClubBadge(club: club, side: 48)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(club.name).font(.title3.weight(.semibold))
-                            if club.fullName != club.name { Text(club.fullName).font(.subheadline).foregroundStyle(.secondary) }
-                        }
-                    }.padding(.vertical, 4)
-                    if !club.about.isEmpty { Text(club.about) }
-                }.listRowBackground(theme.surface)
-                if let request {
-                    Section {
-                        LabeledContent("Status", value: request.statusTitle)
-                        LabeledContent("Sent", value: request.submittedAt.formatted(date: .abbreviated, time: .omitted))
-                        if !request.note.isEmpty { Text(request.note) }
-                        if request.status == .pending {
-                            Button("Withdraw request", role: .destructive) { confirmingWithdrawal = true }
-                        }
-                    } header: { Text("Your request") } footer: {
-                        if request.status == .pending { Text("An organizer will review your request. You can check its status in Clubs.") }
-                        if request.status == .declined && open {
-                            Text("You can apply again and include any additional information for the organizers.")
-                        }
-                    }.listRowBackground(theme.surface)
-                }
+            AccountPage(title: canApply ? "Join " + club.name : request == nil ? club.name : "Your request",
+                        detail: canApply ? "An organizer reviews your request before you see members and events." : "",
+                        navigationTitle: "Club membership", reply: needs.failure.map { .problem($0) }, typing: typing,
+                        need: need, attempt: needs.attempt, isBusy: busy, showsActions: canApply) {
+                AccountClubCard(club: club, detail: club.fullName) {}.padding(.top, 20)
+                if let request { status(of: request, open: open, canApply: canApply) }
                 if canApply {
-                    Section {
-                        TextField("For example, I organized movie nights in 2018.", text: $note, axis: .vertical)
-                            .lineLimit(2...5).accessibilityLabel("Note to organizers")
-                    } header: { Text("Note to organizers (optional)") } footer: {
-                        Text(note.count > 300 ? "Shorten your note to 300 characters." : "Only this club’s organizers can review your name, verified email address, graduation term, and note.")
-                    }.listRowBackground(theme.surface)
-                    Button { perform { try await store.requestMembership(clubID: club.id, note: note.communityTrimmed) } } label: {
-                        Label("Request to join", systemImage: "person.badge.plus")
-                    }.disabled(note.count > 300).listRowBackground(theme.surface)
+                    AccountTextField(label: "Note to organizers (optional)", text: $note, place: .note, focus: $typing,
+                                     prompt: "For example, I organized movie nights in 2018.",
+                                     detail: "Only this club’s organizers can review your name, verified email address, graduation term, and note.",
+                                     need: need, lines: 2...5)
+                        .padding(.top, 24)
                 }
                 if !open && request?.status != .approved {
-                    Text("This club is closed to new requests.").listRowBackground(theme.surface)
+                    AccountReply(message: .hint("This club is closed to new requests.")).padding(.top, 14)
                 }
-                if let problem { Text(problem).listRowBackground(theme.surface) }
-            }.brandListBackground()
-            .scrollDismissesKeyboard(.interactively)
-            .disabled(busy)
-            .navigationTitle("Club membership").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) } }
-            .confirmationDialog("Withdraw your request to join " + club.name + "?", isPresented: $confirmingWithdrawal, titleVisibility: .visible) {
-                Button("Withdraw request", role: .destructive) { perform { try await store.withdrawMembershipRequest(clubID: club.id) } }
-                Button("Keep request", role: .cancel) {}
+                if !club.about.isEmpty {
+                    AccountHeading("About")
+                    Text(club.about).accountCard()
+                }
+            } actions: {
+                AccountAction("Request to join", busyTitle: busy ? "Sending…" : nil) {
+                    if let need = needs.ask(missing) { typing = need.typing; return }
+                    typing = nil
+                    perform { try await store.requestMembership(clubID: club.id, note: note.communityTrimmed) }
+                }
             }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(busy) } }
+            .onChange(of: note) { needs.failure = nil }
         }
         .brandScope(club)
         .interactiveDismissDisabled(busy)
     }
 
+    @ViewBuilder private func status(of request: AlumniApplication, open: Bool, canApply: Bool) -> some View {
+        AccountHeading(canApply ? "Your last request" : "Status")
+        VStack(alignment: .leading, spacing: 12) {
+            LabeledContent("Status", value: request.statusTitle)
+            LabeledContent("Sent", value: request.submittedAt.formatted(date: .abbreviated, time: .omitted))
+            if !request.note.isEmpty { Text(request.note).fixedSize(horizontal: false, vertical: true) }
+        }
+        .accountCard()
+        if request.status == .pending {
+            AccountNote("An organizer will review your request. You can check its status in Clubs.")
+            AccountTextAction("Withdraw request") { confirmingWithdrawal = true }
+                .confirmationDialog("Withdraw your request to join " + club.name + "?", isPresented: $confirmingWithdrawal, titleVisibility: .visible) {
+                    Button("Withdraw request", role: .destructive) { perform { try await store.withdrawMembershipRequest(clubID: club.id) } }
+                    Button("Keep request", role: .cancel) {}
+                }
+                .padding(.top, 6)
+        }
+        if request.status == .declined && open {
+            AccountNote("You can apply again and include any additional information for the organizers.")
+        }
+    }
+
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
+        needs.failure = nil
         Task {
             defer { busy = false }
             do { try await action(); onSubmitted(); dismiss() }
-            catch { problem = error.localizedDescription }
+            catch { needs.failure = error.localizedDescription }
         }
     }
 }

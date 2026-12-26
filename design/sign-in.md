@@ -53,7 +53,7 @@ Spacing: title to field 20, field to bubble 8, bubble to button 20, button to se
 
 ## Components
 
-Put these in `Account/AccountControls.swift`.
+These are in `Account/AccountControls.swift`. The rest of the app uses them too; see [Forms and secondary screens](forms.md).
 
 **`AccountField`** · Text field, minimum height 56, 20 pt horizontal padding, `surface` fill, resting stroke, focus stroke. No `.roundedBorder`. The whole shape takes the tap. A menu variant has the same shell with a trailing `chevron.up.chevron.down` in `accent`.
 
@@ -153,7 +153,7 @@ Replace the `Form` with the same leading column. No navigation title; the Accoun
 6. Term menu ("Term") and year field ("Year", number pad) side by side, 10 pt apart.
 7. Class standing menu ("Class standing"), only for a current student, sliding in 10 pt below and scrolling into view.
 8. Reply, only when something needs saying.
-9. Main button in the bottom `safeAreaInset`: **Pick your first club**, alum **Find your clubs**, completing **Save profile**. Busy: **Saving…**
+9. Main button in the bottom `safeAreaInset`, or after the content on an iPhone on its side: **Pick your first club**, alum **Find your clubs**, completing **Save profile**. Busy: **Saving…**
 
 The missing field gets the focus and the reply scrolls into view. At accessibility sizes, or on an iPhone on its side, both may not fit; then the field stays in view.
 

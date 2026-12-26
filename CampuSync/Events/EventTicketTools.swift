@@ -31,47 +31,90 @@ enum MemberBarcode {
 }
 
 struct EventScannerSheet: View {
+    @Environment(\.brandTheme) private var theme
     @Environment(\.dismiss) private var dismiss
-    @State private var authorized = false
-    @State private var failure: String?
+    @State private var camera = Camera.opening
+    /// Called before the sheet closes, when someone would rather type the code.
+    let typeCode: () -> Void
     let onScan: (String) -> Void
+
+    private enum Camera: Equatable { case opening, ready, denied, unavailable(String) }
 
     var body: some View {
         NavigationStack {
             Group {
-                if let failure {
-                    ContentUnavailableView("Camera unavailable", systemImage: "camera", description: Text(failure))
-                } else if authorized {
+                switch camera {
+                case .ready:
                     EventCodeScanner { value in
                         dismiss()
                         onScan(value)
                     } onFailure: { message in
-                        failure = message
+                        camera = .unavailable(message)
                     }
-                } else {
-                    ProgressView("Opening camera")
+                    .navigationTitle("Scan member pass").navigationBarTitleDisplayMode(.inline)
+                case .opening:
+                    VStack(spacing: 16) {
+                        icon("camera")
+                        ProgressView("Opening camera").tint(theme.accent).foregroundStyle(theme.ink)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(theme.canvas.ignoresSafeArea())
+                    .navigationTitle("Scan member pass").navigationBarTitleDisplayMode(.inline)
+                case .denied:
+                    withoutCamera("The camera is off.", "Turn on camera access for CampuSync in Settings, or type the code under the member’s QR code.")
+                case .unavailable(let reason):
+                    withoutCamera("No camera here.", reason)
                 }
             }
-            .navigationTitle("Scan member pass")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
             }
-            .task {
-                guard DataScannerViewController.isSupported else {
-                    failure = "Enter the code shown on the member’s pass."
-                    return
+            .task { await open() }
+        }
+    }
+
+    private func open() async {
+        #if DEBUG
+        // The simulator has no camera to refuse.
+        if ProcessInfo.processInfo.arguments.contains("-CampuSyncCameraDenied") { camera = .denied; return }
+        #endif
+        guard DataScannerViewController.isSupported else {
+            camera = .unavailable("This device can’t scan passes. Type the code under the member’s QR code instead.")
+            return
+        }
+        guard await AVCaptureDevice.requestAccess(for: .video) else {
+            camera = .denied
+            return
+        }
+        camera = DataScannerViewController.isAvailable ? .ready
+            : .unavailable("The camera can’t be used right now. Type the code under the member’s QR code instead.")
+    }
+
+    private func withoutCamera(_ title: String, _ detail: String) -> some View {
+        AccountPage(title: title, detail: detail, navigationTitle: "Scan member pass") {
+            icon("camera.fill").padding(.top, 24)
+        } actions: {
+            VStack(alignment: .leading, spacing: 6) {
+                AccountAction("Type the code") {
+                    typeCode()
+                    dismiss()
                 }
-                let granted = await AVCaptureDevice.requestAccess(for: .video)
-                guard granted, DataScannerViewController.isAvailable else {
-                    failure = "Enter the member code, or enable camera access in Settings."
-                    return
+                if camera == .denied {
+                    AccountTextAction("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
                 }
-                authorized = true
             }
         }
+    }
+
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 34, weight: .medium)).foregroundStyle(theme.accent)
+            .frame(width: 88, height: 88)
+            .background(theme.wash, in: .rect(cornerRadius: 24, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 
@@ -101,7 +144,7 @@ private struct EventCodeScanner: UIViewControllerRepresentable {
         }
 
         func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
-            onFailure("The camera is unavailable. Enter the member code.")
+            onFailure("The camera stopped working. Type the code under the member’s QR code instead.")
         }
     }
 
@@ -125,7 +168,7 @@ private struct EventCodeScanner: UIViewControllerRepresentable {
         do {
             try scanner.startScanning()
         } catch {
-            Task { @MainActor in onFailure("The camera could not start. Enter the member code.") }
+            Task { @MainActor in onFailure("The camera couldn’t start. Type the code under the member’s QR code instead.") }
         }
     }
 

@@ -23,7 +23,7 @@ final class LeadershipTests: XCTestCase {
         let message = app.descendants(matching: .any)["Message"].firstMatch
         message.tap()
         message.typeText("Meet us on Friday.")
-        app.buttons["Post"].tap()
+        app.tapAfterTyping(app.buttons["Post"])
         XCTAssertTrue(app.staticTexts["Board update"].waitForExistence(timeout: 5))
     }
 
@@ -42,6 +42,7 @@ final class LeadershipTests: XCTestCase {
         app.tabBars.buttons["Clubs"].tap()
         app.buttons["Club leadership"].tap()
         app.buttons["Remove e-board member Lina Khoury"].tap()
+        app.buttons["Remove from e-board"].tap()
         XCTAssertTrue(app.staticTexts["No e-board members yet"].waitForExistence(timeout: 5))
     }
 
@@ -53,11 +54,13 @@ final class LeadershipTests: XCTestCase {
         XCTAssertFalse(app.buttons["Add admin"].exists)
         XCTAssertTrue(app.buttons["Remove admin Omar Benali"].exists)
         app.buttons["Remove admin Lina Khoury"].tap()
-        XCTAssertTrue(app.buttons["Add admin"].exists)
+        app.buttons["Remove admin"].tap()
+        XCTAssertTrue(app.buttons["Add admin"].waitForExistence(timeout: 5))
         app.buttons["Choose successor"].tap()
-        XCTAssertFalse(app.buttons["Yasmin Mansour"].exists)
-        XCTAssertFalse(app.buttons["Samir Osman"].exists)
-        app.buttons["Lina Khoury"].tap()
+        XCTAssertTrue(app.person("Lina Khoury").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.person("Yasmin Mansour").exists)
+        XCTAssertFalse(app.person("Samir Osman").exists)
+        app.person("Lina Khoury").tap()
         app.buttons["Offer ownership"].tap()
         XCTAssertTrue(app.staticTexts["Waiting for Lina Khoury to accept."].waitForExistence(timeout: 5))
         app.buttons["Cancel ownership offer"].tap()
@@ -70,6 +73,35 @@ final class LeadershipTests: XCTestCase {
         openLeadership(app)
         XCTAssertTrue(app.staticTexts["Waiting for Omar Benali to accept."].exists)
         XCTAssertTrue(app.buttons["Remove admin Omar Benali"].exists)
+    }
+
+    func testTappingANameRemovesNobodyAndRemoveAsksFirst() {
+        let app = sample()
+        openLeadership(app)
+        select("Omar Benali", from: "Add admin", in: app)
+        select("Lina Khoury", from: "Add e-board member", in: app)
+        for (name, remove, confirm) in [("Omar Benali", "Remove admin Omar Benali", "Remove admin"),
+                                        ("Lina Khoury", "Remove e-board member Lina Khoury", "Remove from e-board")] {
+            let button = app.buttons[remove]
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            for _ in 0..<3 where !button.isHittable { app.swipeUp() }
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap()
+            // Beside the name, where the whole row used to act.
+            button.coordinate(withNormalizedOffset: CGVector(dx: -0.8, dy: 0.5)).tap()
+            XCTAssertFalse(app.buttons[confirm].waitForExistence(timeout: 2), "Tapping a name doesn't even ask.")
+            XCTAssertTrue(button.exists)
+
+            button.tap()
+            XCTAssertTrue(app.buttons[confirm].waitForExistence(timeout: 5))
+            XCTAssertTrue(button.exists, "Nobody is removed before the answer.")
+            app.keepEditing()
+            XCTAssertTrue(app.buttons[confirm].waitForNonExistence(timeout: 5))
+            XCTAssertTrue(button.exists)
+
+            button.tap()
+            app.buttons[confirm].tap()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 5))
+        }
     }
 
     func testRecipientAcceptsAndCanAppointAdmin() {
@@ -103,23 +135,22 @@ final class LeadershipTests: XCTestCase {
         app.tabBars.buttons["Profile"].tap()
         app.buttons["Edit profile"].tap()
         let year = app.textFields["graduation-year-input"]
-        if !year.exists { app.swipeUp() }
+        app.scroll(to: year, above: app.buttons["Save"])
         let existing = try XCTUnwrap(year.value as? String)
         year.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         year.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
         year.typeText("2004")
         XCTAssertEqual(year.value as? String, "2004")
-        app.buttons["Save"].tap()
-        let notices = app.buttons["Review club leadership (2)"]
-        XCTAssertTrue(notices.waitForExistence(timeout: 8))
-        notices.tap()
+        app.tapAfterTyping(app.buttons["Save"])
+        XCTAssertTrue(app.buttons["Edit profile"].waitForExistence(timeout: 8))
+        app.tabBars.buttons["Home"].tap()
+        XCTAssertTrue(app.staticTexts["Club leadership (2)"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Campus Cinema · Choose your successor"].exists)
         app.buttons["MENASA · Choose your successor"].tap()
         XCTAssertTrue(app.buttons["Choose successor"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Add admin"].exists)
         app.buttons["Done"].tap()
-        app.tabBars.buttons["Home"].tap()
-        XCTAssertTrue(app.buttons["Switch club, MENASA"].exists)
+        XCTAssertTrue(app.buttons["Switch club, MENASA"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["create-post"].exists)
     }
 
@@ -201,6 +232,33 @@ final class LeadershipTests: XCTestCase {
 
     private func select(_ name: String, from menu: String, in app: XCUIApplication) {
         app.buttons[menu].tap()
-        app.buttons[name].tap()
+        app.person(name).tap()
+    }
+}
+
+extension XCUIApplication {
+    /// Someone's row, which reads their studies after their name.
+    @MainActor func person(_ name: String) -> XCUIElement {
+        buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", name, name + ",")).firstMatch
+    }
+
+    /// Typed text hides the on-screen keyboard, and the next touch brings it back. A button above the
+    /// keyboard would move away under that touch, so an empty part of the sheet's bar takes it first.
+    @MainActor func tapAfterTyping(_ button: XCUIElement) {
+        navigationBars.containing(NSPredicate(format: "label IN {'Cancel', 'Done'}")).firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)).tap()
+        button.tap()
+    }
+
+    /// A field behind the button at the bottom still counts as hittable, so this compares their places.
+    @MainActor func scroll(to field: XCUIElement, above button: XCUIElement) {
+        for _ in 0..<5 where !field.exists || field.frame.maxY > button.frame.minY { swipeUp(velocity: .slow) }
+    }
+
+    /// Turns down a confirmation. Some layouts close it with a tap outside instead of a Cancel button.
+    @MainActor func keepEditing() {
+        let cancel = buttons.matching(identifier: "Cancel").allElementsBoundByIndex.last
+        if let cancel, cancel.isHittable { cancel.tap() }
+        else { coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap() }
     }
 }

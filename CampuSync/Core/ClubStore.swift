@@ -19,6 +19,8 @@ final class ClubStore {
     private(set) var catalog: [ClubListing] = []
     var enrollmentClubID = "menasa"
     private(set) var completingProfile = false
+    /// Whether the last failed load looked like the connection rather than the service.
+    private(set) var isOffline = false
     private(set) var viewingAsMember = false
     private var sampleClubs: SampleClubs?
     private let auth = PilotAuth()
@@ -148,9 +150,10 @@ final class ClubStore {
         await loadMembership()
     }
 
-    func loadMembership() async {
+    /// Trying again from the reconnect screen keeps it in place, so its button can show the progress.
+    func loadMembership(showingProgress: Bool = true) async {
         let generation = accessGeneration
-        phase = .loading
+        if showingProgress { phase = .loading }
         do {
             try await reloadCatalog()
             let joined = catalog.filter(\.joined)
@@ -170,8 +173,10 @@ final class ClubStore {
             keepPassOffline()
         } catch {
             guard generation == accessGeneration else { return }
+            isOffline = (error as? URLError).map { $0.code != .badServerResponse } ?? false
             phase = auth.hasSession ? .reconnect : .welcome
-            notice = error.localizedDescription
+            // The reconnect screen says what happened, so an alert on top of it would only repeat it.
+            notice = auth.hasSession ? nil : error.localizedDescription
         }
     }
 
@@ -264,8 +269,9 @@ final class ClubStore {
         defaults.set(viewingAsMember, forKey: roleViewKey)
     }
 
+    /// Stops when its caller does, so a screen closed early can't change the club later.
     func selectClub(_ id: String) async throws {
-        try await serialized {
+        try await serialized(stopsWithCaller: true) {
             if self.state.club.id == id { return }
             guard self.catalog.contains(where: { $0.id == id && $0.joined }) else { throw ClubFailure("Join this club first.") }
             if self.isPreview {
@@ -602,16 +608,19 @@ final class ClubStore {
         }
     }
 
-    func serialized<T>(_ work: @escaping @MainActor () async throws -> T) async throws -> T {
+    func serialized<T>(stopsWithCaller: Bool = false, _ work: @escaping @MainActor () async throws -> T) async throws -> T {
         let earlier = pending
         let generation = accessGeneration
         let task = Task { @MainActor in
             await earlier?.value
             guard generation == accessGeneration else { throw CancellationError() }
+            if stopsWithCaller { try Task.checkCancellation() }
             return try await work()
         }
         pending = Task { _ = await task.result }
-        return try await task.value
+        // Anything that saves finishes even when its screen is gone.
+        guard stopsWithCaller else { return try await task.value }
+        return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
     private func change<Body: Encodable>(_ endpoint: String, _ body: Body,

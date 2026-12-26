@@ -80,7 +80,9 @@ final class CommunityFeedTests: XCTestCase {
         let app = sample()
         app.buttons["create-post"].tap()
         app.buttons["New announcement"].tap()
-        XCTAssertFalse(app.buttons["Post"].isEnabled)
+        app.buttons["Post"].tap()
+        XCTAssertTrue(app.staticTexts["account-reply"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["account-reply"].label, "Add a title first.")
         let title = "Study group"
         let field = app.textFields["Title"]
         field.tap()
@@ -88,7 +90,7 @@ final class CommunityFeedTests: XCTestCase {
         let message = app.descendants(matching: .any)["Message"].firstMatch
         message.tap()
         message.typeText("Meet in the library.")
-        app.buttons["Post"].tap()
+        app.tapAfterTyping(app.buttons["Post"])
         let post = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
         XCTAssertTrue(post.waitForExistence(timeout: 5))
         capture("New post")

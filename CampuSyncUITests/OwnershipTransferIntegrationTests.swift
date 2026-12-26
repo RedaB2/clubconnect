@@ -24,7 +24,7 @@ final class OwnershipTransferIntegrationTests: XCTestCase {
         for _ in 0..<5 where !leadership.isHittable { app.swipeUp() }
         leadership.tap()
         app.buttons["Choose successor"].tap()
-        app.buttons[incomingName].tap()
+        app.person(incomingName).tap()
         app.buttons["Offer ownership"].tap()
         XCTAssertTrue(app.staticTexts["Waiting for " + incomingName + " to accept."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["Add admin"].exists)
@@ -40,10 +40,11 @@ final class OwnershipTransferIntegrationTests: XCTestCase {
         app.buttons["Become owner"].tap()
         XCTAssertTrue(app.buttons["Add admin"].waitForExistence(timeout: 8))
         app.buttons["Add admin"].tap()
-        app.buttons[ownerName].tap()
+        app.person(ownerName).tap()
         let remove = app.buttons["Remove admin " + ownerName]
         XCTAssertTrue(remove.waitForExistence(timeout: 8))
         remove.tap()
+        app.buttons["Remove admin"].tap()
         XCTAssertTrue(app.staticTexts["No additional admins"].waitForExistence(timeout: 8))
     }
 
