@@ -150,6 +150,18 @@ struct MessageMailbox {
         try? FileManager.default.removeItem(at: accountLocation(id, sample: true))
     }
 
+    /// Drops drafts, unsent messages and sample history after leaving a club. Coming back starts fresh.
+    func clear() { try? FileManager.default.removeItem(at: location) }
+
+    /// Someone who is removed from a sample club takes their messages along, as in a live one.
+    func removeFromSample(_ person: String) throws {
+        let chat = try sampleChat()
+        var state = try load()
+        state.sampleChat = chat.filter { $0.sender != person }
+        state.sampleHistory.removeAll { $0.sender == person || $0.recipient == person }
+        try save(state)
+    }
+
     private func call<T: Decodable>(_ name: String, _ fields: [String: String], as: T.Type) async throws -> T {
         try checkScope()
         var body = fields
@@ -326,7 +338,7 @@ extension MessageMailbox {
     func chatHistory(before cursor: String? = nil) async throws -> [CommunityMessage] {
         try checkScope()
         if sample {
-            let messages = try sampleChat()
+            let messages = try visibleSampleChat()
             let end = cursor.flatMap { id in messages.firstIndex { $0.id == id } } ?? messages.endIndex
             return Array(messages[..<end].suffix(40))
         }
@@ -388,6 +400,10 @@ extension MessageMailbox {
         }
     }
 
+    fileprivate func visibleSampleChat() throws -> [CommunityMessage] {
+        try sampleChat().filter { !store.isBlocked($0.sender) }
+    }
+
     // Older sample outboxes don't contain this key. Seed only once so times stay put across launches.
     fileprivate func sampleChat() throws -> [CommunityMessage] {
         try checkScope()
@@ -427,7 +443,7 @@ struct AccountMessageInbox {
 
     func chatPreviews() async throws -> [CommunityMessage] {
         if store.isPreview {
-            return try clubIDs.compactMap { try MessageMailbox(store, clubID: $0).sampleChat().last }
+            return try clubIDs.compactMap { try MessageMailbox(store, clubID: $0).visibleSampleChat().last }
         }
         let me = store.me.id
         var request: [String: String] = [:]
@@ -442,7 +458,7 @@ struct AccountMessageInbox {
     func page(after cursor: InboxConversation? = nil) async throws -> [InboxConversation] {
         try Task.checkCancellation()
         if store.isPreview {
-            let rows = try clubIDs.flatMap { try MessageMailbox(store, clubID: $0).sampleInbox() }.sorted(by: InboxConversation.precedes)
+            let rows = try clubIDs.flatMap { try MessageMailbox(store, clubID: $0).sampleInbox() }.filter { !store.isBlocked($0.member.id) }.sorted(by: InboxConversation.precedes)
             let offset = cursor.flatMap { anchor in rows.firstIndex { $0.id == anchor.id } }.map { $0 + 1 } ?? 0
             return Array(rows.dropFirst(offset).prefix(40))
         }
@@ -486,6 +502,7 @@ struct AccountMessageInbox {
                 rows[key] = InboxConversation(clubID: clubID, member: member, latest: message, unread: previous?.unread ?? 0)
             }
         }
-        return rows.values.sorted(by: InboxConversation.precedes)
+        // An unsent message, or a page loaded before the block, would bring the conversation back.
+        return rows.values.filter { !store.isBlocked($0.member.id) }.sorted(by: InboxConversation.precedes)
     }
 }

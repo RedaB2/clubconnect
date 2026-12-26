@@ -1,8 +1,12 @@
 import SwiftUI
 
-/// Something a member posted that others can report, and its author or the board can delete.
+/// Something that others can report. Its author or the board can also delete a chat message, poll or announcement.
 struct ClubPost {
-    enum Kind: String { case message, poll, announcement }
+    enum Kind: String {
+        case message, poll, announcement, direct, profile
+        /// What people call it.
+        var noun: String { self == .direct ? "message" : rawValue }
+    }
     let kind: Kind
     let id: String
     let clubID: String
@@ -24,7 +28,11 @@ extension ClubPost {
 extension ClubStore {
     /// The board can delete anything it could have posted. Everyone can delete their own chat messages.
     func canDelete(_ post: ClubPost) -> Bool {
-        (post.kind == .message && post.mine) || canPublishAnnouncements(in: post.clubID)
+        switch post.kind {
+        case .direct, .profile: false
+        case .message: post.mine || canPublishAnnouncements(in: post.clubID)
+        case .poll, .announcement: canPublishAnnouncements(in: post.clubID)
+        }
     }
 
     func report(_ post: ClubPost) async throws {
@@ -34,7 +42,7 @@ extension ClubStore {
 
     func delete(_ post: ClubPost) async throws {
         try await serialized {
-            guard self.canDelete(post) else { throw ClubFailure("You can’t delete this " + post.kind.rawValue + ".") }
+            guard self.canDelete(post) else { throw ClubFailure("You can’t delete this " + post.kind.noun + ".") }
             if self.isPreview { try self.deleteFromSample(post) }
             else { try await self.send("delete_post", post) }
             if post.kind != .message { self.deletedPosts.insert(post.id.lowercased()) }
@@ -71,7 +79,7 @@ struct PostActions<Content: View>: View {
     @State private var problem: String?
 
     var body: some View {
-        let name = post.kind.rawValue
+        let name = post.kind.noun
         content(PostActionButtons(report: post.mine ? nil : report,
                                   delete: store.canDelete(post) ? { confirming = true } : nil))
             .confirmationDialog("Delete this \(name)?", isPresented: $confirming, titleVisibility: .visible) {

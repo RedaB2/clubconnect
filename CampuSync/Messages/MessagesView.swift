@@ -126,6 +126,9 @@ private struct MessageInboxContent: View {
                 return problem == nil
             }
         }
+        .onChange(of: store.state.blockedIDs) {
+            Task { await reloadChats(); await reload() }
+        }
         .sheet(isPresented: $composing) {
             RecipientPicker(clubs: clubs, initialClubID: filter) { member, club in
                 composing = false

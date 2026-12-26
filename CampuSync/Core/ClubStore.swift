@@ -226,7 +226,7 @@ final class ClubStore {
         catalog = try JSONDecoder().decode([ClubListing].self, from: data)
     }
 
-    private func loadClub(_ id: String) async throws {
+    func loadClub(_ id: String) async throws {
         try await readLiveState("snapshot", body: encode(["c": id]))
     }
 
@@ -241,6 +241,13 @@ final class ClubStore {
             state.role = details.ownerID == fresh.myID ? .owner : details.adminIDs.contains(fresh.myID) ? .admin :
                 state.isEBoard == true ? .eBoard : .member
             state.isAdmin = details.eligibleIDs.contains(fresh.myID) && state.role?.managesClub == true
+            state.ownerID = details.ownerID
+            state.adminIDs = details.adminIDs
+            state.blockedIDs = library.blocked?.map(\.id)
+            state.attendance = state.isAdmin ? fresh.events.map { event in
+                let people = state.sampleAttendees(of: event.id)
+                return EventAttendance(eventID: event.id, going: people.count, checkedIn: people.filter(\.checkedIn).count)
+            } : nil
         } else if fresh.isEBoard == true {
             // Older clients decode only the original three role strings. The snapshot carries the appointment separately.
             state.role = .eBoard
@@ -369,23 +376,19 @@ final class ClubStore {
     func closeOwnedClub(_ id: String) async throws {
         try await serialized {
             guard self.phase == .community, self.club.id == id else { throw CancellationError() }
-            if self.isPreview, var library = self.sampleClubs {
-                guard library.leadership(for: self.state).canClose else { throw ClubFailure("Only a sole member can close their club.") }
-                library.memberships.removeValue(forKey: id)
-                library.alumniApplications?.removeValue(forKey: id)
-                library.otherOrganizers.removeValue(forKey: id)
-                guard let next = library.memberships.values.sorted(by: { $0.club.id < $1.club.id }).first else {
-                    throw ClubFailure("Open the sample community again.")
+            if self.isPreview {
+                try self.changeSample { library in
+                    guard library.leadership(for: self.state).canClose else { throw ClubFailure("Only a sole member can close their club.") }
+                    library.forget(id)
                 }
-                library.activeID = next.club.id
-                self.sampleClubs = library
-                try self.persist(next)
             } else {
                 _ = try await self.rpc("close_owned_club", body: self.encode(["c": id]))
                 await self.loadMembership()
             }
         }
     }
+
+    var sampleBlocked: [NamedPerson] { sampleClubs?.blocked ?? [] }
 
     func sampleMessageMembers(in id: String) -> [Member] {
         guard isPreview, let library = sampleClubs, let clubState = library.memberships[id] else { return [] }
@@ -404,6 +407,7 @@ final class ClubStore {
                 guard self.phase == .community, !self.isPreview else { return }
                 try await self.reloadCatalog()
                 guard self.catalog.contains(where: { $0.id == self.club.id && $0.joined }) else {
+                    self.notice = "You’re no longer a member of " + self.club.name + "."
                     // Immediately gate the old club before choosing another membership.
                     self.phase = .loading
                     await self.loadMembership()
@@ -604,6 +608,9 @@ final class ClubStore {
                let index = self.state.tickets.firstIndex(where: { $0.eventID == eventID }) {
                 self.state.tickets[index].checkedIn = true
             }
+            if result.status == .checkedIn, let index = self.state.attendance?.firstIndex(where: { $0.eventID == eventID }) {
+                self.state.attendance?[index].checkedIn += 1
+            }
             return result
         }
     }
@@ -673,6 +680,23 @@ final class ClubStore {
         activate(revised)
     }
 
+    /// Changes the sample community as a whole. Another club opens if the current one is gone.
+    func changeSample(_ change: (inout SampleClubs) throws -> Void) throws {
+        guard var library = sampleClubs else { throw ClubFailure("Open the sample community first.") }
+        try change(&library)
+        guard let open = library.memberships[library.activeID] ?? library.memberships.values.min(by: { $0.club.id < $1.club.id }) else {
+            throw ClubFailure("This is your only club in the sample community. Join another one first.")
+        }
+        library.activeID = open.club.id
+        defaults.set(try JSONEncoder().encode(library), forKey: libraryKey)
+        sampleClubs = library
+        catalog = library.catalog
+        activate(open)
+    }
+
+    /// Shows the result of a change that the server has confirmed, until the next refresh.
+    func updateOpenClub(_ change: (inout CommunityState) -> Void) { change(&state) }
+
     func persist(_ sample: CommunityState) throws {
         guard var library = sampleClubs else { throw ClubFailure("Open the sample community first.") }
         let revised = library.updateMembership(sample, previousProfile: me)
@@ -682,7 +706,7 @@ final class ClubStore {
         activate(revised)
     }
 
-    private func encode<T: Encodable>(_ value: T) throws -> Data {
+    func encode<T: Encodable>(_ value: T) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(value)

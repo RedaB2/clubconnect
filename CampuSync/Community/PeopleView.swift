@@ -23,8 +23,11 @@ struct PeopleView: View {
         let me = store.me
         let topics = Set(me.topics)
         return store.members.compactMap { member -> DirectoryMatch? in
+            // Organizers keep seeing everyone, so they can still manage the club.
+            let blocked = store.isBlocked(member.id)
+            if blocked, filter == .forYou || !store.isAdmin { return nil }
             let choices = member.topics
-            let shared = member.id == me.id ? [] : choices.filter { topics.contains($0) }
+            let shared = member.id == me.id || blocked ? [] : choices.filter { topics.contains($0) }
             switch filter {
             case .students where member.effectiveKind() != .student: return nil
             case .alumni where member.effectiveKind() != .alumni: return nil
@@ -83,6 +86,12 @@ struct PeopleView: View {
             .navigationSplitViewColumnWidth(min: 300, ideal: 380, max: 520)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, major, or interest")
             .sheet(isPresented: $editing) { ProfileEditor(member: store.me) }
+            .onChange(of: store.members.map(\.id)) { _, ids in
+                // Someone who has left or was removed has no profile to go back to.
+                guard let selectedID, !ids.contains(selectedID) else { return }
+                self.selectedID = nil
+                compactColumn = .sidebar
+            }
         } detail: {
             if let selectedID, let member = store.members.first(where: { $0.id == selectedID }) {
                 MemberProfile(member: member) {
@@ -174,7 +183,8 @@ struct PeopleView: View {
             Section {
                 ForEach(people) { person in
                     NavigationLink(value: person.id) {
-                        DirectoryPersonRow(member: person.member, showsInterests: true, shared: person.shared)
+                        DirectoryPersonRow(member: person.member, showsInterests: true, shared: person.shared,
+                                           isBlocked: store.isBlocked(person.id))
                     }
                     .listRowBackground(selectedID == person.id ? theme.wash : theme.surface)
                     .accessibilityIdentifier("member-" + person.id)
@@ -277,6 +287,7 @@ struct DirectoryPersonRow: View {
     let member: Member
     var showsInterests = false
     var shared: [ProfileInterest] = []
+    var isBlocked = false
     var portraitDiameter: CGFloat?
     /// Shown in lighter ink while a new profile has no name yet.
     var placeholderName = ""
@@ -306,7 +317,15 @@ struct DirectoryPersonRow: View {
                         .font(.subheadline)
                         .foregroundStyle(contrast == .increased ? theme.ink : theme.ink.opacity(0.8))
                 }
-                if showsInterests {
+                if isBlocked {
+                    // A label in a list row would leave a wide gap after its icon.
+                    HStack(spacing: 5) {
+                        // Beside very large text the word needs the whole width on iPad.
+                        if !typeSize.isAccessibilitySize { Image(systemName: "hand.raised.fill").accessibilityHidden(true) }
+                        Text("Blocked")
+                    }
+                    .font(.caption.weight(.semibold)).foregroundStyle(theme.accent)
+                } else if showsInterests {
                     if !shared.isEmpty {
                         HStack(spacing: 5) {
                             Image(systemName: "sparkles").accessibilityHidden(true)

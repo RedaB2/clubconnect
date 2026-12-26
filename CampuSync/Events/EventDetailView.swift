@@ -57,7 +57,7 @@ struct EventDetailView: View {
                         Text("Members will see the cancellation. Check-in will close for this event.")
                     }
                     .onChange(of: event.canceledAt) { _, canceled in
-                        if canceled != nil, sheet != .ticket { sheet = nil }
+                        if canceled != nil, sheet != .ticket, sheet != .attendees { sheet = nil }
                     }
                     .sheet(item: $sheet) { route in
                         switch route {
@@ -70,6 +70,8 @@ struct EventDetailView: View {
                             EventRSVPView(eventID: event.id)
                         case .checkIn:
                             if store.isAdmin { EventCheckInView(event: event) }
+                        case .attendees:
+                            if store.isAdmin { EventAttendeesView(event: event) }
                         }
                     }
             } else {
@@ -129,6 +131,9 @@ struct EventDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(16)
                 .background(theme.surface, in: RoundedRectangle(cornerRadius: 17))
+                if let attendance = store.attendance(of: event.id) {
+                    EventAttendanceRow(attendance: attendance) { sheet = .attendees }
+                }
                 if event.canceledAt == nil, event.endsAt > .now {
                     Button { sheet = .calendar } label: {
                         Label("Add to Calendar", systemImage: "calendar.badge.plus")
@@ -203,7 +208,7 @@ struct EventDetailView: View {
     }
 
     private enum EventSheet: String, Identifiable {
-        case edit, calendar, ticket, checkIn
+        case edit, calendar, ticket, checkIn, attendees
         var id: Self { self }
     }
 }

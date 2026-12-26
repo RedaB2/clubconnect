@@ -66,8 +66,14 @@ struct MessageThreadView: View {
             .offersNewMessages($hasNewMessages, show: showNewest)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem ?? unavailable ?? refusal,
-                            retry: problem == nil && unavailable != nil ? nil : retry, send: { Task { await send() } })
+            if store.isBlocked(member.id) {
+                BlockedNotice(member: member)
+                    .frame(maxWidth: 710).padding(.horizontal, 14).padding(.vertical, 7)
+                    .frame(maxWidth: .infinity).background(theme.canvas)
+            } else {
+                MessageComposer(draft: $draft, recipientLabel: "Message to \(member.name)", problem: problem ?? unavailable ?? refusal,
+                                retry: problem == nil && unavailable != nil ? nil : retry, send: { Task { await send() } })
+            }
         }
         .navigationTitle(member.name)
         .modifier(ThreadClubSubtitle(memberName: member.name, clubName: club.name))
@@ -91,7 +97,7 @@ struct MessageThreadView: View {
         }
         .sheet(isPresented: $showingProfile) {
             NavigationStack {
-                MemberProfile(member: member)
+                MemberProfile(member: member, club: club)
                     .navigationTitle("Member profile").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showingProfile = false } } }
             }
@@ -117,9 +123,12 @@ struct MessageThreadView: View {
         let waiting = queue.contains { $0.id == message.id }
         let refused = waiting && refusals[message.id] != nil
         let status = refused ? "Not sent" : waiting ? "Queued" : (mine && message.id == messages.last?.id ? (message.readAt == nil ? "Sent" : "Read") : "")
-        return MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, status: status)
-            .contextMenu {
-                if refused || (waiting && !updating && problem != nil && !store.sendingMessages.contains(message.id)) {
+        let post = ClubPost(kind: .direct, id: message.id, clubID: club.id, mine: mine)
+        return PostActions(post: post) { actions in
+            let menu = Group {
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
+                if !waiting { actions }
+                else if refused || (!updating && problem != nil && !store.sendingMessages.contains(message.id)) {
                     Button("Remove from outbox", role: .destructive) {
                         do {
                             let mailbox = MessageMailbox(store, clubID: club.id)
@@ -129,8 +138,11 @@ struct MessageThreadView: View {
                     }
                 }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(mine ? "You" : member.name), \(message.body), \(message.sentAt.formatted()), \(status)")
+            MessageBubble(text: message.body, sentAt: message.sentAt, mine: mine, status: status, actions: menu)
+                .accessibilityElement(children: .combine)
+                .accessibilityActions { menu }
+                .accessibilityLabel("\(mine ? "You" : member.name), \(message.body), \(message.sentAt.formatted()), \(status)")
+        }
     }
 
     private func send() async {

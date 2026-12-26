@@ -59,7 +59,7 @@ extension ClubStore {
             return try JSONDecoder().decode(RecipientPage.self, from: await rpc("message_recipient_page", body: body))
         }
         let people = (isPreview ? sampleMessageMembers(in: id) : members)
-            .filter { $0.id != me.id && $0.matchesRecipientSearch(search) }
+            .filter { $0.id != me.id && !isBlocked($0.id) && $0.matchesRecipientSearch(search) }
             .sorted { Self.precedes($0, $1) }
         let rest = last.map { last in people.drop { !Self.precedes(last, $0) } } ?? people[...]
         return RecipientPage(total: people.count, members: Array(rest.prefix(RecipientPage.size)))

@@ -7,12 +7,14 @@ client(fn) as (select to_regprocedure('public.'||s) from unnest(array['my_member
     'set_club_eboard(text,uuid,boolean)','message_recipients(text)','account_message_inbox(text,uuid,boolean)','announcement_board(text)',
     'publish_announcement(text,uuid,text,text)','set_announcement_push(text,boolean)','update_push_device(uuid,text,boolean)','club_polls(text)',
     'publish_poll(text,uuid,text,text[],integer)','vote_poll(text,uuid,integer)','community_chat_history(text,uuid)',
-    'community_chat_previews(text)','send_community_message(text,uuid,text)','shared_communities(uuid)']) s),
+    'community_chat_previews(text)','send_community_message(text,uuid,text)','shared_communities(uuid)',
+    'message_recipient_page(text,text,text,uuid)','report_post(text,text,uuid)','delete_post(text,text,uuid)','block_member(text,uuid)','unblock_member(uuid)',
+    'blocked_members()','leave_club(text)','remove_member(text,uuid)','removed_members(text)','readmit_member(text,uuid)','event_attendees(text,uuid)']) s),
 checks(item,passed,detail) as (
-    select 'new tables exist',count(to_regclass('club_private.'||t))=9,count(to_regclass('club_private.'||t))||' of 9'
+    select 'new tables exist',count(to_regclass('club_private.'||t))=12,count(to_regclass('club_private.'||t))||' of 12'
         from unnest(array['member_passes','club_eboard','announcements','announcement_preferences','push_devices','announcement_deliveries',
-        'polls','poll_votes','community_messages']) t
-    union all select 'new app functions exist and members can call them',count(fn)=16 and bool_and(coalesce(has_function_privilege('authenticated',fn,'execute'),false)),count(fn)||' of 16' from client
+        'polls','poll_votes','community_messages','content_reports','member_blocks','member_removals']) t
+    union all select 'new app functions exist and members can call them',count(fn)=27 and bool_and(coalesce(has_function_privilege('authenticated',fn,'execute'),false)),count(fn)||' of 27' from client
     union all select 'signed-out visitors cannot call app functions',count(*)=0,count(*)||' callable' from app_functions
         where has_function_privilege('anon',oid,'execute')
     union all select 'only the push worker can read device tokens',count(fn)=2 and bool_and(coalesce(has_function_privilege('service_role',fn,'execute')
@@ -26,6 +28,7 @@ checks(item,passed,detail) as (
         where schemaname='realtime' and tablename='messages' and policyname in ('campusync_own_mailbox','member_community_chat')
     union all select 'photo and interest rules are active',(select count(*)=2 from pg_constraint where conname in ('members_photo_base64','alumni_profiles_photo_base64') and convalidated)
         and (select count(*)=2 from pg_trigger where tgname in ('member_interests','alumni_interests') and tgenabled='O'),'2 constraints, 2 triggers expected'
+    union all select 'removed members stay out',count(*)=1,count(*)||' of 1 triggers' from pg_trigger where tgname='refuse_removed_member' and tgenabled='O'
     union all select 'every claimed club still has its owner in the roster',count(*)=0,count(*)||' orphaned' from club_private.club_owners o
         where not exists(select from club_private.members m where m.club_id=o.club_id and m.id=o.member_id)
     union all select 'no invalid indexes',count(*)=0,count(*)||' invalid' from pg_index i join private_tables t on t.oid=i.indrelid where not i.indisvalid

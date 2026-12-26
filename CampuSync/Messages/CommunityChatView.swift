@@ -20,11 +20,14 @@ struct CommunityChatView: View {
     @State private var scrollTarget: ConversationScrollTarget?
     @State private var atBottom = true
     @State private var hasNewMessages = false
+    /// The message whose sender someone is about to block.
+    @State private var blocking: String?
 
     private var mailbox: MessageMailbox { MessageMailbox(store, clubID: club.id) }
     private var rows: [CommunityMessage] {
         let confirmed = Set(messages.map(\.id))
-        return messages + queue.filter { !confirmed.contains($0.id) }
+        // The server leaves out blocked people too. This also covers messages that had already loaded.
+        return messages.filter { !store.isBlocked($0.sender) } + queue.filter { !confirmed.contains($0.id) }
     }
 
     var body: some View {
@@ -92,7 +95,10 @@ struct CommunityChatView: View {
             let menu = Group {
                 if !message.isRemoved {
                     Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.body }
-                    if !waiting { actions }
+                    if !waiting {
+                        actions
+                        if !mine { Button("Block \(message.senderName)", systemImage: "hand.raised") { blocking = message.id } }
+                    }
                     else if refused || (!updating && problem != nil && !store.sendingMessages.contains(message.id)) {
                         Button("Remove from outbox", role: .destructive) {
                             do {
@@ -108,6 +114,8 @@ struct CommunityChatView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityActions { menu }
                 .accessibilityLabel("\(message.attributedText(mine: mine, separator: ", ")), \(message.sentAt.formatted())\(waiting ? ", " + status : "")")
+                .asksToBlock(NamedPerson(id: message.sender, name: message.senderName), in: club.id,
+                             isPresented: Binding(get: { blocking == message.id }, set: { if !$0 { blocking = nil } })) { problem = $0 }
         }
     }
 
@@ -178,7 +186,7 @@ struct CommunityChatView: View {
                 // Don't pull someone away from the history they're reading.
                 if atBottom || firstLoad { scrollTarget = .init(id: last.id) } else { hasNewMessages = true }
             }
-            onLatest(messages.last)
+            onLatest(messages.last { !store.isBlocked($0.sender) })
             problem = deliveryProblem
         } catch is CancellationError { return }
         catch { if !Task.isCancelled { problem = error.localizedDescription } }

@@ -185,7 +185,7 @@ final class LeadershipTests: XCTestCase {
     func testOwnerReviewsAllOwnedClubsBeforeDeletingAccount() throws {
         let env = ProcessInfo.processInfo.environment
         guard let email = env["CC_ONBOARDING_OWNER_EMAIL"], let code = env["CC_ONBOARDING_OWNER_CODE"],
-              let server = env["CC_ONBOARDING_PROJECT_URL"] else { throw XCTSkip("A disposable club owner fixture is required.") }
+              let server = env["CC_ONBOARDING_PROJECT_URL"] else { throw XCTSkip("Run this through supabase/local/run.sh, which supplies the accounts.") }
         let app = XCUIApplication()
         app.launchEnvironment["CAMPUSYNC_LOCAL_API_URL"] = server
         app.launchArguments = ["-CampuSyncFreshDemo"]

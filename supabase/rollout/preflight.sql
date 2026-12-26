@@ -12,7 +12,13 @@ with marker(migration,present) as (values
     ('20261223020000_community_chat',to_regclass('club_private.community_messages') is not null),
     ('20261223024414_club_details',exists(select from pg_attribute where attrelid=to_regclass('club_private.clubs') and attname='rules')),
     ('20261223030000_structured_interests',to_regprocedure('public.shared_communities(uuid)') is not null),
-    ('20261223040000_delivery_and_checkin_hardening',exists(select from pg_constraint where conname='members_photo_base64'))
+    ('20261223040000_delivery_and_checkin_hardening',exists(select from pg_constraint where conname='members_photo_base64')),
+    ('20261223050000_message_recipient_pages',to_regprocedure('public.message_recipient_page(text,text,text,uuid)') is not null),
+    ('20261223060000_report_and_delete',to_regclass('club_private.content_reports') is not null),
+    ('20261226010000_blocking_and_reports',to_regclass('club_private.member_blocks') is not null),
+    ('20261226020000_leave_and_remove_members',to_regclass('club_private.member_removals') is not null),
+    ('20261226030000_event_attendance',to_regprocedure('public.event_attendees(text,uuid)') is not null),
+    ('20261226040000_snapshot_additions',coalesce((select prosrc like '%blockedIDs%' from pg_proc where oid=to_regprocedure('club_private.snapshot(text)')),false))
 ), photos as (
     select count(*) filter (where p is not null) as total,
         count(*) filter (where length(p)%4<>0 or p !~ '^[A-Za-z0-9+/]*={0,2}$') as unreadable

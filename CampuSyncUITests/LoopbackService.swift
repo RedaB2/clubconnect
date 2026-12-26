@@ -10,6 +10,8 @@ final class LoopbackService: @unchecked Sendable {
     struct Account { let email: String; let id: String; let name: String; var pass: String? }
     static let otherClub = "b2000000-0000-4000-8000-000000000001"
     static let recipientCount = 215
+    static let event = "a1000000-0000-4000-8000-00000000000e"
+    static let poll = "23ab0000-0000-4000-8000-00000000000e"
     static let code = "123456"
 
     var account: Account
@@ -19,6 +21,12 @@ final class LoopbackService: @unchecked Sendable {
     var ownsClubs = false
     /// Whether Mina has offered the account the club it isn't in right now.
     var offersOtherClub = false
+    /// Whether MENASA has an event with an RSVP from Mina, and an open poll.
+    var hasPosts = false
+    private var left: Set<String> = []
+    private var blocksMina = false
+    private var vote: Int?
+    private var removedMina = false
     private let queue = DispatchQueue(label: "loopback-service")
     private var listener: NWListener?
     private var requests: [(name: String, body: [String: Any])] = []
@@ -81,6 +89,8 @@ final class LoopbackService: @unchecked Sendable {
     }
     /// What the service stored, which can differ from what was sent to it.
     func stored(_ body: String) -> [[String: Any]] { queue.sync { (direct + chat).filter { $0["body"] as? String == body } } }
+    /// Another organizer takes the signed-in person out of this club.
+    func removeAccount(from club: String) { queue.sync { _ = left.insert(club) } }
     /// Leaves requests with this name unanswered, like a very weak signal, until they are released.
     func hold(_ name: String) { queue.sync { held = name } }
     func release(failing: Bool = false) {
@@ -154,9 +164,34 @@ final class LoopbackService: @unchecked Sendable {
             return (200, roles)
         case "snapshot", "enroll_student":
             let id = input["c"] as? String ?? "menasa"
-            return (200, ["club": club(id, id == "menasa" ? "MENASA" : "Rooftop Astronomy"), "events": [], "tickets": [],
-                          "members": academic([person(account.id, account.name), person(Self.peer, "Mina Saab")]),
-                          "myID": account.id, "isAdmin": ownsClubs, "role": ownsClubs ? "owner" : "member"])
+            if name == "enroll_student" { left.remove(id) }
+            let people = [person(account.id, account.name)] + (removedMina ? [] : [person(Self.peer, "Mina Saab")])
+            var reply: [String: Any] = ["club": club(id, id == "menasa" ? "MENASA" : "Rooftop Astronomy"), "events": [], "tickets": [],
+                                        "members": academic(people), "myID": account.id, "isAdmin": ownsClubs,
+                                        "role": ownsClubs ? "owner" : "member", "ownerID": ownsClubs ? account.id : Self.peer,
+                                        "adminIDs": [], "blockedIDs": blocksMina ? [Self.peer] : []]
+            if hasPosts, id == "menasa" {
+                let start = Date.now.addingTimeInterval(-600)
+                reply["events"] = [["id": Self.event, "title": "Meteor watch", "summary": "Bring a blanket.", "location": "Observatory Hill",
+                                    "startsAt": start.ISO8601Format(), "endsAt": start.addingTimeInterval(7200).ISO8601Format(),
+                                    "category": "Social"]]
+                if ownsClubs, !removedMina { reply["attendance"] = [["eventID": Self.event, "going": 1, "checkedIn": 1]] }
+            }
+            return (200, reply)
+        case "event_attendees":
+            return (200, removedMina ? [] : [["id": Self.peer, "name": "Mina Saab", "checkedIn": true]])
+        case "report_post": return (200, NSNull())
+        case "block_member", "unblock_member":
+            blocksMina = name == "block_member"
+            return (200, NSNull())
+        case "blocked_members": return (200, blocksMina ? [person(Self.peer, "Mina Saab")] : [])
+        case "leave_club":
+            left.insert(input["c"] as? String ?? "")
+            return (200, NSNull())
+        case "remove_member", "readmit_member":
+            removedMina = name == "remove_member"
+            return (200, NSNull())
+        case "removed_members": return (200, removedMina ? [person(Self.peer, "Mina Saab")] : [])
         case "my_member_pass":
             guard let pass = account.pass else { return (500, ["message": "Unavailable"]) }
             return (200, ["code": pass, "name": account.name])
@@ -180,7 +215,7 @@ final class LoopbackService: @unchecked Sendable {
             }
             return (200, entry)
         case "message_history", "community_chat_history":
-            let all = name == "message_history" ? direct : chat
+            let all = name == "message_history" ? direct : visibleChat
             let end = all.firstIndex { $0["id"] as? String == input["cursor_id"] as? String } ?? all.endIndex
             return (200, Array(all[..<end].suffix(40)))
         case "read_messages":
@@ -192,18 +227,30 @@ final class LoopbackService: @unchecked Sendable {
             }
             return (200, NSNull())
         case "account_message_inbox":
-            guard let latest = direct.last, input["cursor_id"] as? String == nil else { return (200, []) }
+            guard !blocksMina, let latest = direct.last, input["cursor_id"] as? String == nil else { return (200, []) }
             let unread = direct.filter { $0["recipient"] as? String == account.id && $0["readAt"] == nil }.count
             return (200, [["clubID": "menasa", "member": academic([person(Self.peer, "Mina Saab")])[0], "latest": latest, "unread": unread]])
-        case "community_chat_previews": return (200, Array(chat.suffix(1)))
-        case "club_polls": return (200, [])
+        case "community_chat_previews": return (200, Array(visibleChat.suffix(1)))
+        case "club_polls": return (200, hasPosts && input["c"] as? String == "menasa" ? [poll] : [])
+        case "vote_poll":
+            vote = input["selection"] as? Int
+            return (200, poll)
         default: return (404, ["message": "Not part of this fixture."])
         }
     }
 
+    private var poll: [String: Any] {
+        let now = Date.now.timeIntervalSince1970
+        var poll: [String: Any] = ["id": Self.poll, "clubID": "menasa", "question": "Where should we watch from?", "postedAt": now - 60,
+                                   "endsAt": now + 86_400]
+        poll["choices"] = ["The hill", "The roof"].enumerated().map { ["title": $1, "votes": $0 == vote ? 1 : 0] }
+        poll["selection"] = vote
+        return poll
+    }
+    private var visibleChat: [[String: Any]] { chat.filter { !blocksMina || $0["sender"] as? String != Self.peer } }
     private var catalog: [[String: Any]] {
         [("menasa", "MENASA"), (Self.otherClub, "Rooftop Astronomy")].map {
-            ["club": club($0.0, $0.1), "joined": joined, "isAdmin": ownsClubs, "canJoin": true, "memberCount": 2,
+            ["club": club($0.0, $0.1), "joined": joined && !left.contains($0.0), "isAdmin": ownsClubs, "canJoin": true, "memberCount": 2,
              "isOwner": ownsClubs, "incomingOwnership": offersOtherClub && $0.0 == Self.otherClub]
         }
     }

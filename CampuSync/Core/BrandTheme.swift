@@ -34,7 +34,7 @@ struct BrandTheme {
     private static func readableAccent(_ base: RGB, darkBase: RGB) -> Color {
         Color(uiColor: UIColor { traits in
             let dark = traits.userInterfaceStyle == .dark
-            let backgrounds: [RGB] = dark ? [.darkCanvas, .darkSurface, .darkWash] : [.appCanvas, .white, .appWash]
+            let backgrounds: [RGB] = dark ? [.darkCanvas, .darkSurface, .darkWash, .darkGlass] : [.appCanvas, .white, .appWash]
             // A scoped tint also appears on native elevated/grouped surfaces and on iPad sidebars.
             let system = [UIColor.systemBackground, .secondarySystemGroupedBackground, .tertiarySystemGroupedBackground]
                 .compactMap { RGB($0.resolvedColor(with: traits)) }
@@ -113,6 +113,8 @@ private struct RGB: Equatable {
     static let darkInk = appCanvas
     static let darkAccent = appWash
     static let darkWash = appInk.mixed(with: appAccent, by: 0.32)
+    /// What the system's glass bar buttons, such as Done, look like on the dark canvas.
+    static let darkGlass = RGB(0x4B3C37)
     static let white = RGB(0xFFFFFF)
     static let black = RGB(0)
 

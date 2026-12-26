@@ -21,6 +21,7 @@ struct SampleClubs: Codable {
     var alumniApplications: [String: [AlumniApplication]]? = nil
     var activeID: String
     var otherOrganizers: [String: Set<String>] = [:]
+    var blocked: [NamedPerson]? = nil
 
     static let film = Club(id: "campus-cinema", name: "Campus Cinema", fullName: "Campus Cinema Society",
                            about: "Student screenings and conversations about film.", accentHex: "#395E72")
