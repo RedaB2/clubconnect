@@ -1,8 +1,8 @@
 # Hosted database rollout
 
-Status on December 25, 2026: the hosted database has the 29 migrations through `20261223060000`. Four newer ones are waiting. They have only run in the local rehearsal.
+Status on December 25, 2026: the hosted database has all 33 migrations through `20261226040000`, and every check in `verify.sql` says `ok`. Nothing is waiting to be applied. What is left is under [Functions and push](#functions-and-push).
 
-## Waiting to be applied
+## Applied on December 25
 
 | Version | Adds |
 | --- | --- |
@@ -11,11 +11,11 @@ Status on December 25, 2026: the hosted database has the 29 migrations through `
 | `20261226030000` | Who has an RSVP, for the owner and admins |
 | `20261226040000` | Blocked people, roles and RSVP counts in the club snapshot |
 
-Apply them in this order, before distributing a build with these features. Until then the new build opens and shows clubs as before, but blocking, leaving, removing and the RSVP list fail with an error.
+Before and after, the live schema matched the rehearsed one on every function, table, column, constraint, index, trigger and policy. Existing rows were unchanged.
 
 App builds already installed keep working. In the rehearsal, every earlier read returned what it did before and every earlier write still worked. Three things change for them: a message to or from someone blocked is refused, blocked people’s messages no longer appear for the person who blocked them, and someone an organizer removed can’t join again until they are let back in.
 
-## What was applied in December
+## Applied on December 23
 
 Hosted already had the 18 migrations through `20261130050000`, and its schema matched those files exactly. These nine were applied in order, with a check after each:
 
@@ -62,7 +62,8 @@ In the rehearsal, the other writes and reads tested from those builds kept worki
 `rehearse.sh` upgrades a throwaway local Postgres 17 filled with fictional data. It confirms that a dump restores, that earlier rows and installed-app calls survive, and that the scripts in `supabase/tests` pass. It never connects to hosted.
 
 ```sh
-supabase/rollout/rehearse.sh 20261223060000   # the four that are waiting
+supabase/rollout/rehearse.sh 20261223060000   # the December 25 rollout
+supabase/rollout/rehearse.sh 20261226040000   # the next one, once newer migrations exist
 ```
 
 For the hosted project, run these in the SQL editor. They are read-only and return no member data.
