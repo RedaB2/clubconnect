@@ -2,6 +2,12 @@ import SwiftUI
 
 struct ActiveClubMenu: View {
     @Environment(ClubStore.self) private var store
+    /// The room for the name. A menu that needs more than the bar has ends up behind the bar's "More" button.
+    var nameWidth: CGFloat = 150
+
+    /// What the tabs at the top of an iPad leave free on each side in a page this wide.
+    static func nameWidth(besideTabsIn page: CGFloat) -> CGFloat { min(150, (page - 500) / 2 - 42) }
+
     var body: some View {
         Menu {
             ForEach(store.catalog.filter(\.joined)) { entry in
@@ -14,9 +20,10 @@ struct ActiveClubMenu: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(store.club.name).lineLimit(1)
+                if nameWidth < 90 { ClubBadge(club: store.club, side: 26) }
+                else { Text(store.club.name).lineLimit(1).minimumScaleFactor(0.8) }
                 Image(systemName: "chevron.down").font(.caption2)
-            }.frame(maxWidth: 150)
+            }.frame(maxWidth: max(nameWidth, 44))
         }
         .accessibilityLabel("Switch club, " + store.club.name)
     }

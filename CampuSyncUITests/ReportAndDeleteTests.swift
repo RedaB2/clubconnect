@@ -245,8 +245,14 @@ final class ReportAndDeleteTests: XCTestCase {
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<6 where !element.exists || !element.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element.isHittable, app.debugDescription)
+        // An element is hittable as soon as an edge shows. A press lands on its middle, which must be clear of the tab bar.
+        func inReach() -> Bool {
+            guard element.exists, element.isHittable else { return false }
+            let bar = app.tabBars.firstMatch
+            return !bar.exists || bar.frame.minY < app.frame.midY || element.frame.midY < bar.frame.minY
+        }
+        for _ in 0..<8 where !inReach() { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(inReach(), app.debugDescription)
     }
 
     private func capture(_ name: String) {

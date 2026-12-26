@@ -32,9 +32,10 @@ struct PollCard: View {
                         option(index, closed: closed)
                     }
                 }
-                Text(footer(closed)).font(.footnote).foregroundStyle(theme.ink.opacity(0.74))
-                if let problem {
-                    Text(problem).font(.footnote).foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(footer(closed)).font(.footnote).foregroundStyle(theme.ink.opacity(0.74))
+                    AccountReply(message: problem.map { .problem($0) }).padding(.top, problem == nil ? 0 : 10)
+                        .animation(AccountReply.animation(reduceMotion: reduceMotion), value: problem)
                 }
             }
             .padding(18)

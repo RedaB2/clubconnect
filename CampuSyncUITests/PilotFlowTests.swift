@@ -150,15 +150,12 @@ final class PilotFlowTests: XCTestCase {
     }
 
     func testDarkModeEventDetailAccessibility() throws {
-        let device = XCUIDevice.shared
-        let original = device.appearance
-        defer { device.appearance = original }
-        let app = launchDemo()
-        device.appearance = .dark
+        let app = launchDemo(extraArguments: ["-CampuSyncDarkAppearance"])
         app.tabBars.buttons["Home"].tap()
         app.buttons["event-a1000000-0000-4000-8000-000000000001"].tap()
         XCTAssertTrue(app.buttons["RSVP"].waitForExistence(timeout: 5))
         attachScreenshot("Event detail in dark mode")
+        XCTAssertLessThan(try pageBrightness(), 0.3, "The page must really be dark for this audit to mean anything.")
         try auditVisibleControls(in: app)
     }
 
@@ -177,15 +174,65 @@ final class PilotFlowTests: XCTestCase {
         try auditVisibleControls(in: app)
     }
 
+    /// Text that runs under the RSVP bar or the tab bar blends with it, which the audit reports as poor contrast.
+    /// Those elements are judged after scrolling them clear of the bar, so nothing goes unchecked.
     private func auditVisibleControls(in app: XCUIApplication) throws {
-        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .textClipped]) { issue in
-            XCTContext.runActivity(named: issue.detailedDescription) { activity in
-                if let element = issue.element {
-                    activity.add(XCTAttachment(string: element.debugDescription))
-                }
-            }
+        var covered = try auditContrast(app, above: 0)
+        for _ in 0..<8 where !covered.isEmpty {
+            app.swipeUp()
+            covered = try auditContrast(app, above: app.navigationBars.firstMatch.frame.maxY)
+        }
+        XCTAssertEqual(covered, [], "Never came clear of the bar")
+        // Separate, because looking for clipped text changes the text size, which returns the page to its top.
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .textClipped]) { issue in
+            self.describe(issue)
             return false
         }
+    }
+
+    private func bottomBar(in app: XCUIApplication) -> CGFloat {
+        var edge = app.frame.maxY
+        if app.tabBars.firstMatch.exists { edge = min(edge, app.tabBars.firstMatch.frame.minY) }
+        // The event page keeps its RSVP button in a bar 8 points taller than the button, except at accessibility sizes.
+        let rsvp = app.buttons["RSVP"].firstMatch
+        if rsvp.exists, rsvp.frame.maxY > edge - 40 { edge = min(edge, rsvp.frame.minY - 8) }
+        return edge
+    }
+
+    /// Fails on poor contrast, except in elements that cross an edge. Returns the ones that cross the bottom edge.
+    private func auditContrast(_ app: XCUIApplication, above top: CGFloat) throws -> [String] {
+        let bottom = bottomBar(in: app), page = app.frame.maxY
+        var covered: [String] = []
+        try app.performAccessibilityAudit(for: .contrast) { issue in
+            if let element = issue.element {
+                let frame = element.frame
+                if frame.maxY > bottom, frame.minY < page, !element.label.isEmpty {
+                    covered.append(element.label)
+                    return true
+                }
+                if frame.minY < top { return true }
+            }
+            self.describe(issue)
+            return false
+        }
+        return covered
+    }
+
+    private func describe(_ issue: XCUIAccessibilityAuditIssue) {
+        XCTContext.runActivity(named: issue.detailedDescription) { activity in
+            if let element = issue.element { activity.add(XCTAttachment(string: element.debugDescription)) }
+        }
+    }
+
+    /// From 0 to 1, for the left margin halfway down the page.
+    private func pageBrightness() throws -> CGFloat {
+        let image = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+        let patch = try XCTUnwrap(image.cropping(to: CGRect(x: 6, y: image.height / 2, width: 1, height: 1)))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(patch, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return CGFloat(pixel[..<3].max() ?? 255) / 255
     }
 
     private func launchDemo(extraArguments: [String] = []) -> XCUIApplication {

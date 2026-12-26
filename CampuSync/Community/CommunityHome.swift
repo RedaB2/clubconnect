@@ -10,6 +10,7 @@ struct CommunityHome: View {
     @Environment(\.brandTheme) private var theme
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var width
     @Binding var path: [HomeRoute]
     /// Reviewing can switch clubs, which rebuilds this screen, so the sheet belongs to whoever shows it.
     let reviewLeadership: (Club) -> Void
@@ -20,6 +21,13 @@ struct CommunityHome: View {
     @State private var announcementRequest = UUID()
     @State private var pollRequest = UUID()
     @State private var loaded = false
+    @State private var pageWidth: CGFloat = 0
+
+    /// Only a wide iPad window has its tabs in the same bar.
+    private var clubNameWidth: CGFloat {
+        guard UIDevice.current.userInterfaceIdiom == .pad, width == .regular, pageWidth > 0 else { return 150 }
+        return ActiveClubMenu.nameWidth(besideTabsIn: pageWidth)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -30,7 +38,7 @@ struct CommunityHome: View {
                 }
                 .navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { ActiveClubMenu() }
+                    ToolbarItem(placement: .topBarLeading) { ActiveClubMenu(nameWidth: clubNameWidth) }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button("Member pass", systemImage: "qrcode") { sheet = .pass }
                             .accessibilityIdentifier("home-member-pass")
@@ -94,6 +102,7 @@ struct CommunityHome: View {
                     if newPhase == .active { Task { await reload() } }
                 }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
     }
 
     private var feed: some View {
