@@ -11,6 +11,8 @@ struct CommunityHome: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var path: [HomeRoute]
+    /// Reviewing can switch clubs, which rebuilds this screen, so the sheet belongs to whoever shows it.
+    let reviewLeadership: (Club) -> Void
     @State private var sheet: HomeSheet?
     @State private var posts: [ClubAnnouncement] = []
     @State private var polls: [CommunityPoll] = []
@@ -99,6 +101,7 @@ struct CommunityHome: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     heading
+                    ClubLeadershipReminder(now: clock.date, review: reviewLeadership)
                     if !errors.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(errors, id: \.self) { Text($0).font(.subheadline) }

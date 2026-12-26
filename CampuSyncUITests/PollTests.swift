@@ -38,15 +38,21 @@ final class PollTests: XCTestCase {
         prompt.tap()
         prompt.typeText("Pick a day")
         let first = app.textFields["poll-option-1"]
-        first.tap()
+        app.tapAfterTyping(first)
         first.typeText("Friday")
         let second = app.textFields["poll-option-2"]
         XCTAssertTrue(second.wait(for: \.isEnabled, toEqual: true, timeout: 3))
-        second.tap()
+        app.tapAfterTyping(second)
         second.typeText("friday")
-        XCTAssertFalse(app.buttons["post-poll"].isEnabled)
+        let reply = app.staticTexts["account-reply"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 3))
+        XCTAssertEqual(reply.label, "Give each option a different name.")
+        app.tapAfterTyping(app.buttons["post-poll"])
+        XCTAssertTrue(reply.waitForExistence(timeout: 3), "A duplicate can't be posted.")
+        XCTAssertTrue(second.exists)
         second.typeText(" evening")
-        app.buttons["post-poll"].tap()
+        XCTAssertTrue(reply.waitForNonExistence(timeout: 3))
+        app.tapAfterTyping(app.buttons["post-poll"])
         XCTAssertTrue(app.staticTexts["Pick a day"].waitForExistence(timeout: 5))
     }
 }

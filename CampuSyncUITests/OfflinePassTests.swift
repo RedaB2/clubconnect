@@ -140,10 +140,10 @@ final class OfflinePassTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 3), "Nothing covers the pass.")
         XCTAssertTrue(code.isHittable)
         app.buttons["Done"].tap()
-        let alert = app.alerts["CampuSync"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        alert.buttons["OK"].tap()
         XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Couldn’t load your club."].exists)
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "The screen explains the failure once.")
+        XCTAssertFalse(app.staticTexts["Unavailable"].exists, "Nobody needs the server’s own words.")
         XCTAssertTrue(app.buttons["Show member pass"].exists)
     }
 
@@ -194,12 +194,38 @@ final class OfflinePassTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Opening CampuSync…"].firstMatch.exists)
     }
 
+    func testTryingAgainExplainsAFailureAndThenOpensTheClub() throws {
+        let service = LoopbackService(account: first)
+        try service.start()
+        defer { service.stop() }
+        let app = XCUIApplication()
+        app.signIn(to: service)
+        waitForPass(from: service, count: 1)
+        app.terminate()
+        service.fail("club_catalog")
+        app.launch()
+        let again = app.buttons["Try again"]
+        XCTAssertTrue(again.waitForExistence(timeout: 15))
+
+        service.hold("club_catalog")
+        again.tap()
+        XCTAssertTrue(app.buttons["Trying again…"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Couldn’t load your club."].exists, "The screen stays while it tries.")
+        service.release(failing: true)
+        let reply = app.staticTexts["account-reply"]
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
+        XCTAssertTrue(reply.label.hasPrefix("Still no answer."), reply.label)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+
+        service.recover()
+        again.tap()
+        XCTAssertTrue(app.buttons["home-member-pass"].firstMatch.waitForExistence(timeout: 10))
+    }
+
     private func launchOffline(_ app: XCUIApplication) {
         app.launch()
-        let alert = app.alerts["CampuSync"]
-        XCTAssertTrue(alert.waitForExistence(timeout: 15))
-        alert.buttons["OK"].tap()
-        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Try again"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2), "The screen explains the failure once.")
     }
 
     private func waitForPass(from service: LoopbackService, count: Int) {

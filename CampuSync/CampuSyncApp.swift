@@ -96,6 +96,7 @@ private struct AppRoot: View {
     @State private var linkedEvent: EventLink?
     @State private var linkedClubID: String?
     @State private var homePath: [HomeRoute] = []
+    @State private var reviewingLeadership: Club?
     @State private var switchCommunity = false
     @State private var joinInvitation: ClubListing?
     @State private var alumniRequestTarget: ClubListing?
@@ -106,7 +107,8 @@ private struct AppRoot: View {
 
     @ViewBuilder private var content: some View {
         switch store.phase {
-        case .loading: opening
+        case .loading:
+            OpeningView(offersPass: loadingIsSlow && store.offersPassWhileLoading) { showingSavedPass = true }
         case .welcome:
             if !didFinishIntroduction && route == nil {
                 FirstRunIntroduction { didFinishIntroduction = true }
@@ -120,44 +122,7 @@ private struct AppRoot: View {
         case .alumniClubs: AlumniMembershipView(showingInvitation: alumniRequestTarget != nil)
         case .community: tabs.brandScope(store.club).id(store.isPreview)
         case .reconnect:
-            ViewThatFits(in: .vertical) {
-                reconnect
-                // The largest text sizes need more than one screen.
-                ScrollView { reconnect.padding(.vertical) }
-            }
-        }
-    }
-
-    private var opening: some View {
-        // Matching room above keeps the progress view centered, whether or not the button is there.
-        let room = Text("Show member pass").multilineTextAlignment(.center).frame(minHeight: 44).hidden()
-        return VStack(spacing: 16) {
-            room
-            ProgressView("Opening CampuSync…")
-            room.overlay {
-                if loadingIsSlow, store.offersPassWhileLoading {
-                    Button { showingSavedPass = true } label: {
-                        Text("Show member pass").multilineTextAlignment(.center)
-                            .frame(maxHeight: .infinity).contentShape(Rectangle())
-                    }
-                    .transition(.opacity)
-                }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var reconnect: some View {
-        ContentUnavailableView {
-            Label("Couldn’t load your club", systemImage: "wifi.exclamationmark")
-        } description: {
-            Text("Check your connection and try again.")
-        } actions: {
-            Button("Try again") { Task { await store.loadMembership() } }
-            if store.loadedPass != nil { Button("Show member pass") { showingSavedPass = true } }
-            Button("Sign out") { Task { try? await store.leaveSession() } }
+            ReconnectView { showingSavedPass = true }
         }
     }
 
@@ -206,6 +171,7 @@ private struct AppRoot: View {
                 linkedEvent = nil
                 linkedClubID = nil
                 joinInvitation = nil
+                reviewingLeadership = nil
                 if phase == .welcome || phase == .enrollment { alumniRequestTarget = nil }
             }
             followLink()
@@ -298,7 +264,7 @@ private struct AppRoot: View {
         } message: {
             Text("Your CampuSync profile and registrations have been deleted.")
         }
-        .clubLeadershipPrompts()
+        .sheet(item: $reviewingLeadership) { ClubLeadershipView(club: $0) }
         .announcementPushHandling(paused: showingSavedPass)
     }
 
@@ -323,7 +289,7 @@ private struct AppRoot: View {
     }
 
     private var home: some View {
-        CommunityHome(path: $homePath)
+        CommunityHome(path: $homePath) { reviewingLeadership = $0 }
             .brandScope(store.club)
             .id(store.club.id)
     }

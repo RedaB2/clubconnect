@@ -127,25 +127,7 @@ struct ClubView: View {
                 if store.isAlumniAccount {
                     AlumniApplicationSheet(club: entry.club) {}
                 } else {
-                    NavigationStack {
-                        List {
-                            Section { ClubIdentity(club: entry.club) }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                            if !entry.club.about.isEmpty {
-                                Section("About") { Text(entry.club.about) }.listRowBackground(BrandTheme(club: entry.club).surface)
-                            }
-                            Button("Join " + entry.club.name) {
-                                perform {
-                                    try await store.joinAdditionalClub(entry.id)
-                                    joining = nil
-                                    path = [.club(entry.id)]
-                                }
-                            }.disabled(busy).listRowBackground(BrandTheme(club: entry.club).surface)
-                        }
-                        .navigationTitle("Join club").navigationBarTitleDisplayMode(.inline)
-                        .brandListBackground()
-                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { joining = nil } } }
-                    }
-                    .brandScope(entry.club)
+                    JoinClubView(club: entry.club) { path = [.club(entry.id)] }
                 }
             }
         }
@@ -229,38 +211,95 @@ struct ClubView: View {
     }
 }
 
+private struct JoinClubView: View {
+    @Environment(ClubStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let club: Club
+    let onJoined: () -> Void
+    @State private var joining = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            AccountPage(title: "Join " + club.name, detail: "Members can see your profile once you join.",
+                        navigationTitle: "Join club", reply: problem.map { .problem($0) }, isBusy: joining) {
+                AccountClubCard(club: club, detail: club.fullName) {}.padding(.top, 20)
+                if !club.about.isEmpty {
+                    AccountHeading("About")
+                    Text(club.about).accountCard()
+                }
+            } actions: {
+                AccountAction("Join " + club.name, busyTitle: joining ? "Joining…" : nil) {
+                    guard !joining else { return }
+                    joining = true
+                    problem = nil
+                    Task {
+                        defer { joining = false }
+                        do {
+                            try await store.joinAdditionalClub(club.id)
+                            dismiss()
+                            onJoined()
+                        } catch { problem = error.localizedDescription }
+                    }
+                }
+            }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(joining) } }
+        }
+        .brandScope(club)
+        .interactiveDismissDisabled(joining)
+    }
+}
+
 private struct CreateClubView: View {
-    @Environment(\.brandTheme) private var theme
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var saving = false
-    @State private var problem: String?
+    @State private var needs = AccountNeeds<Place>()
+    @FocusState private var typing: Place?
     var onCreated: () -> Void
+
+    private enum Place { case name }
+
+    private var missing: [AccountNeed<Place>] {
+        let title = name.communityTrimmed
+        if title.isEmpty { return [.init(.name, "Name your club first.", typing: .name)] }
+        return title.count > 60 ? [.init(.name, "Use a club name of up to 60 characters.", typing: .name, isPressing: true)] : []
+    }
+
     var body: some View {
+        let need = needs.shown(missing)
         NavigationStack {
-            Form {
-                Section { TextField("Club name", text: $name).textInputAutocapitalization(.words) }
-                footer: { Text("You’ll be the first organizer. You can set your club’s logo, colors, and description next.") }.listRowBackground(theme.surface)
-                if let problem { Text(problem).foregroundStyle(.red).listRowBackground(theme.surface) }
+            AccountPage(title: "Create a club",
+                        detail: "You’ll be the first organizer. You can set your club’s logo, colors, and description next.",
+                        reply: needs.failure.map { .problem($0) }, typing: typing, need: need,
+                        attempt: needs.attempt, isBusy: saving) {
+                AccountTextField(label: "Club name", text: $name, place: .name, focus: $typing, prompt: "What people call it", need: need)
+                    .textInputAutocapitalization(.words).submitLabel(.done).onSubmit(create)
+                    .padding(.top, 24)
+            } actions: {
+                AccountAction("Create club", busyTitle: saving ? "Creating…" : nil, action: create)
             }
-            .brandListBackground()
-            .navigationTitle("Create a club")
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        saving = true
-                        Task {
-                            defer { saving = false }
-                            do { try await store.createClub(name: name.communityTrimmed); dismiss(); onCreated() }
-                            catch { problem = error.localizedDescription }
-                        }
-                    }.disabled(saving || !(1...60).contains(name.communityTrimmed.count))
+                ToolbarItem(placement: .cancellationAction) {
+                    DiscardingCancelButton(hasChanges: !name.communityTrimmed.isEmpty).disabled(saving)
                 }
             }
-        }.interactiveDismissDisabled(saving)
+            .onChange(of: name) { needs.failure = nil }
+        }
+        .keepsUnsavedChanges(!name.communityTrimmed.isEmpty, saving: saving)
+    }
+
+    private func create() {
+        guard !saving else { return }
+        if let need = needs.ask(missing) { typing = need.typing; return }
+        saving = true
+        typing = nil
+        Task {
+            defer { saving = false }
+            do { try await store.createClub(name: name.communityTrimmed); dismiss(); onCreated() }
+            catch { needs.failure = error.localizedDescription }
+        }
     }
 }
 
@@ -482,12 +521,16 @@ private struct ClubPattern: Shape {
 
 private struct ClubEditor: View {
     @Environment(\.brandTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Club
     @State private var loadingImage = false
     @State private var saving = false
-    @State private var problem: String?
+    @State private var needs = AccountNeeds<Place>()
+    @FocusState private var typing: Place?
+
+    private enum Place { case logo, name, fullName, admissions, about, rules }
 
     let club: Club
     init(club: Club) {
@@ -495,65 +538,65 @@ private struct ClubEditor: View {
         _draft = State(initialValue: club)
     }
 
+    private var missing: [AccountNeed<Place>] {
+        var needs: [AccountNeed<Place>] = []
+        if loadingImage { needs.append(.init(.logo, "Your logo is still loading. Try again in a moment.", typing: nil)) }
+        if draft.name.communityTrimmed.isEmpty { needs.append(.init(.name, "Add a short name first.", typing: .name)) }
+        if draft.fullName.communityTrimmed.isEmpty { needs.append(.init(.fullName, "Add the club’s full name.", typing: .fullName)) }
+        if (draft.rules?.communityTrimmed.unicodeScalars.count ?? 0) > 4000 {
+            needs.append(.init(.rules, "Use 4,000 characters or fewer for community rules.", typing: .rules, isPressing: true))
+        }
+        return needs
+    }
+
     var body: some View {
+        let need = needs.shown(missing)
         NavigationStack {
-            Form {
-                Section("Identity") {
-                    AdaptivePhotoRow {
-                        ClubBadge(club: draft, side: 60)
-                        CommunityPhotoPicker(label: "Choose logo", removalLabel: "Remove logo", data: $draft.logoData, isLoading: $loadingImage, preservesTransparency: true)
+            AccountPage(title: "Edit club", detail: "This is how " + club.name + " looks to everyone.",
+                        reply: needs.failure.map { .problem($0) }, typing: typing, need: need,
+                        attempt: needs.attempt, isBusy: saving) {
+                VStack(alignment: .leading, spacing: 18) {
+                    AccountLabeled(label: "", place: .logo, need: need) {
+                        AdaptivePhotoRow {
+                            ClubBadge(club: draft, side: 60)
+                            CommunityPhotoPicker(label: "Choose logo", removalLabel: "Remove logo", data: $draft.logoData, isLoading: $loadingImage, preservesTransparency: true)
+                        }
+                        .accountCard()
                     }
-                    .padding(.vertical, 4)
-                    LabeledContent("Short name") {
-                        TextField("Short name", text: $draft.name)
-                            .multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.words)
-                    }
-                    TextField("Full name", text: $draft.fullName, axis: .vertical)
+                    AccountTextField(label: "Short name", text: $draft.name, place: .name, focus: $typing, prompt: "What people call it", need: need)
                         .textInputAutocapitalization(.words)
-                }.listRowBackground(theme.surface)
-                Section {
-                    Toggle("Accept new members", isOn: Binding(
-                        get: { draft.admissionsOpen ?? true }, set: { draft.admissionsOpen = $0 }
-                    )).accessibilityIdentifier("club-admissions")
-                } header: { Text("Admissions") } footer: {
-                    Text("Closing admissions pauses new joins and alumni requests. You can still review requests already submitted.")
-                }.listRowBackground(theme.surface)
-                Section {
+                    AccountTextField(label: "Full name", text: $draft.fullName, place: .fullName, focus: $typing,
+                                     prompt: "The name on official papers", need: need, lines: 1...4)
+                        .textInputAutocapitalization(.words)
+                    AccountTextField(label: "About the club", text: $draft.about, place: .about, focus: $typing,
+                                     prompt: "Describe your club", lines: 3...10)
+                    AccountTextField(label: "Community rules", text: Binding(get: { draft.rules ?? "" }, set: { draft.rules = $0 }),
+                                     place: .rules, focus: $typing, prompt: "What you ask of members", need: need, lines: 3...10)
+                }
+                .padding(.top, 20)
+                AccountHeading("Admissions")
+                Toggle("Accept new members", isOn: Binding(
+                    get: { draft.admissionsOpen ?? true }, set: { draft.admissionsOpen = $0 }
+                ))
+                .accessibilityIdentifier("club-admissions")
+                .accountShell()
+                AccountNote("Closing admissions pauses new joins and alumni requests. You can still review requests already submitted.")
+                AccountHeading("Club accents")
+                VStack(spacing: 10) {
                     palettePicker("Primary color", hex: draft.accentHex, color: draft.brandColor) { draft.accentHex = $0 }
                     palettePicker("Secondary color", hex: draft.effectiveSecondaryHex, color: draft.secondaryBrandColor) { draft.secondaryHex = $0 }
-                } header: { Text("Club accents") } footer: {
-                    Text("The primary color highlights controls and links. The secondary color highlights dates and club artwork.")
-                }.listRowBackground(theme.surface)
-                Section("About the club") {
-                    TextField("Describe your club", text: $draft.about, axis: .vertical)
-                        .lineLimit(3...10)
-                }.listRowBackground(theme.surface)
-                Section("Community rules") {
-                    TextField("Rules and regulations", text: Binding(
-                        get: { draft.rules ?? "" }, set: { draft.rules = $0 }
-                    ), axis: .vertical).lineLimit(3...10)
-                }.listRowBackground(theme.surface)
-                Section("Preview") {
-                    ClubIdentity(club: draft)
-                        .listRowInsets(EdgeInsets())
-                }.listRowBackground(theme.surface)
+                }
+                AccountNote("The primary color highlights controls and links. The secondary color highlights dates and club artwork.")
+                AccountHeading("Preview")
+                ClubIdentity(club: draft)
+            } actions: {
+                AccountAction("Save", busyTitle: saving ? "Saving…" : nil, action: save)
             }
-            .brandListBackground()
-            .navigationTitle("Edit club")
-            .navigationBarTitleDisplayMode(.inline)
-            .disabled(saving)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: draft != club).disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
-                        .disabled(saving || loadingImage || draft.name.communityTrimmed.isEmpty || draft.fullName.communityTrimmed.isEmpty)
-                }
             }
             .keepsUnsavedChanges(draft != club, saving: saving)
-            .alert("Couldn’t save club", isPresented: Binding(
-                get: { problem != nil }, set: { if !$0 { problem = nil } }
-            )) { Button("OK") {} } message: { Text(problem ?? "") }
+            .onChange(of: draft) { needs.failure = nil }
         }
     }
 
@@ -567,29 +610,28 @@ private struct ClubEditor: View {
         }), supportsOpacity: false) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
-                Text(hex.uppercased()).font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text(hex.uppercased()).font(.caption.monospaced()).foregroundStyle(theme.supportingInk(contrast))
             }
         }
+        .accountShell()
     }
 
     private func save() {
         guard !saving else { return }
+        if let need = needs.ask(missing) { typing = need.typing; return }
+        typing = nil
         var update = draft
         if draft.admissionsOpen == club.admissionsOpen { update.admissionsOpen = nil }
         update.name = draft.name.communityTrimmed
         update.fullName = draft.fullName.communityTrimmed
         update.about = draft.about.communityTrimmed
         update.rules = draft.rules?.communityTrimmed
-        guard (update.rules?.unicodeScalars.count ?? 0) <= 4000 else {
-            problem = "Use 4,000 characters or fewer for community rules."
-            return
-        }
         saving = true
         Task {
             do {
                 try await store.saveClub(update)
                 dismiss()
-            } catch { problem = error.localizedDescription }
+            } catch { needs.failure = error.localizedDescription }
             saving = false
         }
     }

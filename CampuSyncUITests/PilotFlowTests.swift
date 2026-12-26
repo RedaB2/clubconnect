@@ -19,7 +19,7 @@ final class PilotFlowTests: XCTestCase {
         app.textFields["Event title"].typeText("Pilot coffee hour")
         app.textFields["Location"].tap()
         app.textFields["Location"].typeText("Student Union")
-        app.buttons["Publish"].tap()
+        app.tapAfterTyping(app.buttons["Publish"])
 
         XCTAssertTrue(app.staticTexts["Pilot coffee hour"].waitForExistence(timeout: 5))
         app.buttons["RSVP"].tap()
@@ -39,7 +39,7 @@ final class PilotFlowTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText(code)
-        app.buttons["Look up member"].tap()
+        app.tapAfterTyping(app.buttons["Look up member"])
         let status = app.descendants(matching: .any)["member-rsvp-status"].firstMatch
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertEqual(status.label, "RSVP confirmed")
@@ -87,7 +87,7 @@ final class PilotFlowTests: XCTestCase {
         XCTAssertTrue(major.waitForExistence(timeout: 5))
         major.tap()
         major.typeText(" and Design")
-        app.buttons["Save"].tap()
+        app.tapAfterTyping(app.buttons["Save"])
         XCTAssertTrue(app.staticTexts["Architecture and Design"].waitForExistence(timeout: 5))
 
         app.tabBars.buttons["People"].tap()
@@ -117,14 +117,14 @@ final class PilotFlowTests: XCTestCase {
 
         app.buttons["Edit profile"].tap()
         let year = app.textFields["graduation-year-input"]
-        if !year.exists { app.swipeUp() }
+        app.scroll(to: year, above: app.buttons["Save"])
         XCTAssertTrue(year.waitForExistence(timeout: 5), app.debugDescription)
         let existingYear = try XCTUnwrap(year.value as? String)
         year.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         year.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existingYear.count))
         year.typeText("2004")
         XCTAssertEqual(year.value as? String, "2004")
-        app.buttons["Save"].tap()
+        app.tapAfterTyping(app.buttons["Save"])
         XCTAssertTrue(app.staticTexts["Alumni"].waitForExistence(timeout: 5))
 
         app.tabBars.buttons["People"].tap()

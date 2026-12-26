@@ -5,7 +5,6 @@ struct EnrollmentView: View {
     @Environment(\.brandTheme) private var theme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var name = ""
@@ -20,10 +19,9 @@ struct EnrollmentView: View {
     @State private var asked: Need?
     @State private var problem: String?
     @FocusState private var typing: Place?
-    @AccessibilityFocusState private var titleFocused: Bool
 
     /// What can be typed in or scrolled to.
-    private enum Place { case name, year, club, standing, reply }
+    private enum Place { case name, year, club, standing }
 
     private enum Need: Equatable {
         case name, shorterName, graduation, yearInRange, pastGraduation, standing, club, clubName, shorterClubName
@@ -85,7 +83,6 @@ struct EnrollmentView: View {
     var body: some View {
         NavigationStack {
             profile
-                .navigationTitle("").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         NonmemberAccountMenu { problem = $0 }.disabled(saving)
@@ -99,9 +96,11 @@ struct EnrollmentView: View {
     // MARK: Profile
 
     private var profile: some View {
-        page(title: store.completingProfile ? "Finish your profile." : "Introduce yourself.",
-             detail: store.isAlumniAccount ? "This is how organizers and clubmates will see you." : "This is how clubmates will see you.",
-             reply: profileReply) {
+        AccountPage(title: store.completingProfile ? "Finish your profile." : "Introduce yourself.",
+                    detail: store.isAlumniAccount ? "This is how organizers and clubmates will see you." : "This is how clubmates will see you.",
+                    navigationTitle: "", reply: profileReply, typing: typing,
+                    // Finishing the year brings in the class standing right below it.
+                    needs: typing == .year && needsStanding && standing == nil ? .standing : nil, isBusy: saving) {
             DirectoryPersonRow(member: draft, portraitDiameter: 54, placeholderName: "Your name")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // The row brings 4 pt of its own.
@@ -116,7 +115,7 @@ struct EnrollmentView: View {
                     .submitLabel(.done).focused($typing, equals: .name)
                     .accessibilityIdentifier("onboarding-name")
             }
-            .id(Place.name)
+            .id(AccountFieldID(place: Place.name))
             .padding(.top, 20)
             Text(store.isAlumniAccount ? "When did you graduate?" : "When do you graduate?")
                 .font(BrandTypography.title3).foregroundStyle(theme.ink)
@@ -133,7 +132,7 @@ struct EnrollmentView: View {
                         .keyboardType(AccountLayout.digitKeyboard).focused($typing, equals: .year)
                         .accessibilityLabel("Graduation year").accessibilityIdentifier("graduation-year-input")
                 }
-                .id(Place.year)
+                .id(AccountFieldID(place: Place.year))
             }
             if needsStanding {
                 AccountMenuField(prompt: "Class standing", label: "Class standing", selection: $standing,
@@ -143,7 +142,7 @@ struct EnrollmentView: View {
                     .padding(.top, 10)
                     .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
-        } action: {
+        } actions: {
             AccountAction(profileActionTitle, busyTitle: saving ? "Saving…" : nil, action: finishProfile)
                 .accessibilityIdentifier("onboarding-continue")
         }
@@ -202,7 +201,8 @@ struct EnrollmentView: View {
     // MARK: First club
 
     private var clubSelection: some View {
-        page(title: "Pick your first club", detail: "Members of the club you join can see your profile.", reply: clubReply) {
+        AccountPage(title: "Pick your first club", detail: "Members of the club you join can see your profile.",
+                    navigationTitle: "", reply: clubReply, typing: typing, isBusy: saving) {
             VStack(spacing: 10) {
                 ForEach(availableClubs) { entry in
                     let chosen = !creating && entry.id == selectedClub?.id
@@ -228,7 +228,7 @@ struct EnrollmentView: View {
                 }
             }
             .padding(.top, 20)
-        } action: {
+        } actions: {
             AccountAction(creating ? "Create club" : selectedClub.map { "Join " + $0.club.name } ?? "Join club",
                           busyTitle: saving ? "Saving…" : nil) {
                 problem = nil
@@ -238,7 +238,6 @@ struct EnrollmentView: View {
             }
             .accessibilityIdentifier("onboarding-join")
         }
-        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(saving)
         .onDisappear { asked = nil; problem = nil }
     }
@@ -266,7 +265,7 @@ struct EnrollmentView: View {
                         .textInputAutocapitalization(.words).submitLabel(.done)
                         .focused($typing, equals: .club)
                 }
-                .id(Place.club)
+                .id(AccountFieldID(place: Place.club))
                 .padding([.horizontal, .bottom], 16)
                 .transition(.opacity)
             }
@@ -305,80 +304,9 @@ struct EnrollmentView: View {
         return clubNeeds.first { $0 == asked }.map { .problem($0.reply) }
     }
 
-    // MARK: Shared page
-
-    /// A leading column with its main button above the keyboard, or at its end when the text is very large.
-    private func page<Content: View, Action: View>(title: String, detail: String, reply: AccountMessage?,
-                                                   @ViewBuilder content: () -> Content,
-                                                   @ViewBuilder action: () -> Action) -> some View {
-        let content = content()
-        let button = action()
-        let scrollsButton = typeSize.isAccessibilitySize
-        return ScrollViewReader { scroll in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                        .font(BrandTypography.largeTitle).tracking(-0.6).foregroundStyle(theme.ink)
-                        .accessibilityAddTraits(.isHeader).accessibilityFocused($titleFocused)
-                    Text(detail).foregroundStyle(theme.supportingInk(contrast)).padding(.top, 8)
-                    content
-                    AccountReply(message: reply).padding(.top, 10).id(Place.reply)
-                        .animation(AccountReply.animation(reduceMotion: reduceMotion), value: reply)
-                    if scrollsButton { button.padding(.top, 20) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: AccountLayout.columnWidth - 2 * AccountLayout.margin, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, AccountLayout.margin).padding(.top, 10).padding(.bottom, 12)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !scrollsButton {
-                    button
-                        .frame(maxWidth: AccountLayout.columnWidth - 2 * AccountLayout.margin)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, AccountLayout.margin)
-                        .padding(.top, 8).padding(.bottom, typing == nil ? 12 : 4)
-                        .background(theme.canvas)
-                }
-            }
-            // Lets the layout settle first, and starts over when something else needs attention.
-            .task(id: Attention(place: place(for: reply), reply: reply)) {
-                do { try await Task.sleep(for: .seconds(0.4)) } catch { return }
-                reveal(place(for: reply), in: scroll)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                reveal(place(for: reply), in: scroll)
-            }
-        }
-        .background(theme.canvas.ignoresSafeArea())
-        .allowsHitTesting(!saving)
-        .task {
-            try? await Task.sleep(for: .seconds(0.6))
-            titleFocused = true
-        }
-    }
-
-    private struct Attention: Equatable { let place: Place?; let reply: AccountMessage? }
-
-    /// What has to be on screen. Where the field and the reply can't both fit, the field wins.
-    private func place(for reply: AccountMessage?) -> Place? {
-        let cramped = typeSize.isAccessibilitySize || verticalSizeClass == .compact
-        if cramped, let typing { return typing }
-        if reply != nil { return .reply }
-        // Finishing the year brings in the class standing right below it.
-        return typing == .year && needsStanding && standing == nil ? .standing : typing
-    }
-
-    private func reveal(_ place: Place?, in scroll: ScrollViewProxy) {
-        guard let place else { return }
-        withAnimation(changeAnimation) { scroll.scrollTo(place) }
-    }
-
     private func prompt(_ text: String) -> Text { Text(text).foregroundStyle(theme.placeholderInk(contrast)) }
 
-    private var changeAnimation: Animation { reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.35, bounce: 0.15) }
+    private var changeAnimation: Animation { AccountLayout.change(reduceMotion: reduceMotion) }
 
     // MARK: Saving
 

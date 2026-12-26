@@ -53,7 +53,7 @@ final class ClubPageTests: XCTestCase {
         app.textFields["Event title"].typeText("Club board games")
         app.textFields["Location"].tap()
         app.textFields["Location"].typeText("Student Union")
-        app.buttons["Publish"].tap()
+        app.tapAfterTyping(app.buttons["Publish"])
         XCTAssertTrue(app.navigationBars["Event"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Club board games"].exists)
         app.navigationBars.buttons.element(boundBy: 0).tap()

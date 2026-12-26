@@ -54,13 +54,28 @@ struct AccountWordmark: View {
 
 /// The shell around a text field. Tapping anywhere in it starts typing.
 struct AccountField<Content: View>: View {
-    @Environment(\.brandTheme) private var theme
-    @Environment(\.colorSchemeContrast) private var contrast
     let isFocused: Bool
     var onTap: () -> Void = {}
     @ViewBuilder let content: Content
 
     var body: some View {
+        content
+            .accountShell(isFocused: isFocused)
+            .onTapGesture(perform: onTap)
+    }
+}
+
+extension View {
+    /// The shape every field shares. Use it directly for a toggle, date or color control, which handles its own taps.
+    func accountShell(isFocused: Bool = false) -> some View { modifier(AccountShell(isFocused: isFocused)) }
+}
+
+private struct AccountShell: ViewModifier {
+    @Environment(\.brandTheme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let isFocused: Bool
+
+    func body(content: Content) -> some View {
         content
             .font(.body).foregroundStyle(theme.ink).tint(theme.accent)
             .padding(.horizontal, 20).padding(.vertical, 12)
@@ -76,7 +91,6 @@ struct AccountField<Content: View>: View {
                 .allowsHitTesting(false)
             }
             .contentShape(AccountLayout.controlShape)
-            .onTapGesture(perform: onTap)
     }
 }
 
@@ -165,16 +179,22 @@ private struct AccountActionStyle: ButtonStyle {
 struct AccountTextAction: View {
     @Environment(\.brandTheme) private var theme
     let title: String
+    let busyTitle: String?
     let action: () -> Void
 
-    init(_ title: String, action: @escaping () -> Void) {
+    /// Pass `busyTitle` while the action runs. Further taps do nothing until it is nil again.
+    init(_ title: String, busyTitle: String? = nil, action: @escaping () -> Void) {
         self.title = title
+        self.busyTitle = busyTitle
         self.action = action
     }
 
     var body: some View {
-        Button(action: action) {
-            Text(title).foregroundStyle(theme.accent)
+        Button { if busyTitle == nil { action() } } label: {
+            HStack(spacing: 10) {
+                if busyTitle != nil { ProgressView().tint(theme.accent).accessibilityHidden(true) }
+                Text(busyTitle ?? title).foregroundStyle(theme.accent)
+            }
         }
         .buttonStyle(AccountTextActionStyle())
     }

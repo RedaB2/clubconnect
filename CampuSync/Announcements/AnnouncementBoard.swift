@@ -128,61 +128,83 @@ struct AnnouncementBoard: View {
 struct AnnouncementComposer: View {
     @Environment(ClubStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.brandTheme) private var theme
     let club: Club
     let onPost: (AnnouncementBoardData) -> Void
     @State private var postID = UUID()
     @State private var title = ""
     @State private var message = ""
     @State private var saving = false
-    @State private var problem: String?
+    @State private var needs = AccountNeeds<Place>()
+    @FocusState private var typing: Place?
     private var edited: Bool { !title.communityTrimmed.isEmpty || !message.communityTrimmed.isEmpty }
 
+    private enum Place { case title, message }
+
+    private var missing: [AccountNeed<Place>] {
+        var needs: [AccountNeed<Place>] = []
+        let title = title.communityTrimmed, message = message.communityTrimmed
+        if title.isEmpty { needs.append(.init(.title, "Add a title first.", typing: .title)) }
+        if title.unicodeScalars.count > 100 {
+            needs.append(.init(.title, "Use a title of up to 100 characters.", typing: .title, isPressing: true))
+        }
+        if message.isEmpty { needs.append(.init(.message, "Write your message first.", typing: .message)) }
+        if message.unicodeScalars.count > 2000 {
+            needs.append(.init(.message, "Use a message of up to 2,000 characters.", typing: .message, isPressing: true))
+        }
+        return needs
+    }
+
     var body: some View {
+        let need = needs.shown(missing)
         NavigationStack {
-            Form {
-                Section {
-                    TextField("Title", text: $title)
-                    TextField("Message", text: $message, axis: .vertical).lineLimit(3...10)
-                } header: { Text("Post to " + club.name) } footer: {
-                    Text("All club members can read this announcement. Members who allow alerts can also receive a notification.")
-                }.listRowBackground(theme.surface)
-                if let problem { Text(problem).foregroundStyle(.red) }
-            }.brandListBackground()
-            .navigationTitle("New announcement").navigationBarTitleDisplayMode(.inline)
+            AccountPage(title: "New announcement",
+                        detail: "Everyone in \(club.name) can read it. Members who allow alerts can also get a notification.",
+                        reply: needs.failure.map { .problem($0) }, typing: typing, need: need,
+                        attempt: needs.attempt, isBusy: saving) {
+                VStack(alignment: .leading, spacing: 18) {
+                    AccountTextField(label: "Title", text: $title, place: .title, focus: $typing, prompt: "What’s the news?", need: need)
+                        .submitLabel(.next).onSubmit { typing = .message }
+                    AccountTextField(label: "Message", text: $message, place: .message, focus: $typing,
+                                     prompt: "Say what members should know", need: need, lines: 4...10)
+                }
+                .padding(.top, 24)
+            } actions: {
+                AccountAction("Post", busyTitle: saving ? "Posting…" : nil, action: post)
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { DiscardingCancelButton(hasChanges: edited).disabled(saving) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Post") {
-                        saving = true
-                        Task {
-                            defer { saving = false }
-                            do {
-                                let fresh = try await store.publishAnnouncement(club.id, id: postID, title: title, message: message)
-                                onPost(fresh)
-                                dismiss()
-                            } catch { await recover(from: error) }
-                        }
-                    }
-                    .disabled(saving || !(1...100).contains(title.communityTrimmed.unicodeScalars.count)
-                              || !(1...2000).contains(message.communityTrimmed.unicodeScalars.count))
-                }
-            }.disabled(saving)
+            }
+            .onChange(of: title + message) { needs.failure = nil }
         }.keepsUnsavedChanges(edited, saving: saving)
+    }
+
+    private func post() {
+        guard !saving else { return }
+        if let need = needs.ask(missing) { typing = need.typing; return }
+        saving = true
+        typing = nil
+        Task {
+            defer { saving = false }
+            do {
+                let fresh = try await store.publishAnnouncement(club.id, id: postID, title: title, message: message)
+                onPost(fresh)
+                dismiss()
+            } catch { await recover(from: error) }
+        }
     }
 
     // The post may have been saved even though its response was lost. Finish when it matches the draft.
     private func recover(from error: Error) async {
         guard let board = try? await store.announcementBoard(club.id),
               let posted = board.posts.first(where: { $0.id == postID }) else {
-            problem = error.localizedDescription
+            needs.failure = error.localizedDescription
             return
         }
         onPost(board)
         if posted.title == title.communityTrimmed && posted.body == message.communityTrimmed { dismiss() }
         else {
             postID = UUID()
-            problem = "Your earlier version was already posted. Post again to share this one as a separate announcement."
+            needs.failure = "Your earlier version was already posted. Post again to share this one as a separate announcement."
         }
     }
 }

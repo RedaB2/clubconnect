@@ -54,14 +54,7 @@ struct WelcomeView: View {
             GeometryReader { area in
                 let columns = AccountLayout.usesColumns(in: area.size, typeSize: typeSize)
                 HStack(spacing: 0) {
-                    if columns {
-                        CampusPhoto(verticalCrop: 0.5)
-                            .padding(.leading, AccountLayout.margin).padding(.trailing, AccountLayout.margin / 2)
-                            .padding(.top, max(AccountLayout.margin, area.safeAreaInsets.top + 4))
-                            .padding(.bottom, AccountLayout.margin)
-                            .frame(width: area.size.width / 2)
-                            .ignoresSafeArea(.all, edges: .vertical)
-                    }
+                    if columns { CampusPhotoColumn(area: area) }
                     form(in: area.size, columns: columns)
                 }
             }
@@ -272,8 +265,22 @@ struct WelcomeView: View {
     }
 }
 
+/// The photo beside a form wide enough for two columns.
+struct CampusPhotoColumn: View {
+    let area: GeometryProxy
+
+    var body: some View {
+        CampusPhoto(verticalCrop: 0.5)
+            .padding(.leading, AccountLayout.margin).padding(.trailing, AccountLayout.margin / 2)
+            .padding(.top, max(AccountLayout.margin, area.safeAreaInsets.top + 4))
+            .padding(.bottom, AccountLayout.margin)
+            .frame(width: area.size.width / 2)
+            .ignoresSafeArea(.all, edges: .vertical)
+    }
+}
+
 /// The campus photo as an inset card. The crop keeps three whole faces in view.
-private struct CampusPhoto: View {
+struct CampusPhoto: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var settled = false
     let verticalCrop: CGFloat

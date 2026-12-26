@@ -15,6 +15,10 @@ final class LoopbackService: @unchecked Sendable {
     var account: Account
     /// Whether the account already belongs to the clubs in the catalog.
     var joined = true
+    /// Whether the account owns every club in the catalog.
+    var ownsClubs = false
+    /// Whether Mina has offered the account the club it isn't in right now.
+    var offersOtherClub = false
     private let queue = DispatchQueue(label: "loopback-service")
     private var listener: NWListener?
     private var requests: [(name: String, body: [String: Any])] = []
@@ -132,12 +136,27 @@ final class LoopbackService: @unchecked Sendable {
                           "user": ["email": account.email, "email_confirmed_at": "2026-01-01T00:00:00Z",
                                    "app_metadata": ["provider": "email"]]])
         case "club_catalog": return (200, catalog)
-        case "alumni_workspace": return (200, ["profile": NSNull(), "applications": [], "catalog": catalog])
+        case "alumni_workspace":
+            // Someone who belongs to no club yet has no profile either.
+            guard joined else { return (200, ["profile": NSNull(), "applications": [], "catalog": catalog]) }
+            var profile = academic([person(account.id, account.name)])[0]
+            profile["kind"] = "alumni"
+            profile["graduationYear"] = 2020
+            profile["classStanding"] = nil
+            return (200, ["profile": profile, "applications": [], "catalog": catalog])
+        case "club_governance":
+            let id = input["c"] as? String ?? ""
+            var roles: [String: Any] = ["ownerID": ownsClubs ? account.id : Self.peer, "adminIDs": [], "eBoardIDs": [],
+                                        "eligibleIDs": [account.id, Self.peer], "canManage": ownsClubs, "canClose": false]
+            if offersOtherClub, id == Self.otherClub {
+                roles["pendingTransfer"] = ["id": "d1000000-0000-4000-8000-000000000001", "fromID": Self.peer, "toID": account.id]
+            }
+            return (200, roles)
         case "snapshot", "enroll_student":
             let id = input["c"] as? String ?? "menasa"
             return (200, ["club": club(id, id == "menasa" ? "MENASA" : "Rooftop Astronomy"), "events": [], "tickets": [],
                           "members": academic([person(account.id, account.name), person(Self.peer, "Mina Saab")]),
-                          "myID": account.id, "isAdmin": false, "role": "member"])
+                          "myID": account.id, "isAdmin": ownsClubs, "role": ownsClubs ? "owner" : "member"])
         case "my_member_pass":
             guard let pass = account.pass else { return (500, ["message": "Unavailable"]) }
             return (200, ["code": pass, "name": account.name])
@@ -184,7 +203,8 @@ final class LoopbackService: @unchecked Sendable {
 
     private var catalog: [[String: Any]] {
         [("menasa", "MENASA"), (Self.otherClub, "Rooftop Astronomy")].map {
-            ["club": club($0.0, $0.1), "joined": joined, "isAdmin": false, "canJoin": true]
+            ["club": club($0.0, $0.1), "joined": joined, "isAdmin": ownsClubs, "canJoin": true, "memberCount": 2,
+             "isOwner": ownsClubs, "incomingOwnership": offersOtherClub && $0.0 == Self.otherClub]
         }
     }
     private func club(_ id: String, _ name: String) -> [String: String] {
