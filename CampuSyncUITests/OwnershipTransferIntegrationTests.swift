@@ -11,7 +11,7 @@ final class OwnershipTransferIntegrationTests: XCTestCase {
               let ownerEmail = env["CC_TRANSFER_OWNER_EMAIL"], let ownerCode = env["CC_TRANSFER_OWNER_CODE"],
               let incomingEmail = env["CC_TRANSFER_RECIPIENT_EMAIL"], let incomingCode = env["CC_TRANSFER_RECIPIENT_CODE"],
               let ownerName = env["CC_TRANSFER_OWNER_NAME"], let incomingName = env["CC_TRANSFER_RECIPIENT_NAME"] else {
-            throw XCTSkip("This test needs two disposable accounts and a club dedicated to ownership transfer.")
+            throw XCTSkip("Run this through supabase/local/run.sh, which supplies the accounts.")
         }
         let app = XCUIApplication()
         app.launchEnvironment["CAMPUSYNC_LOCAL_API_URL"] = env["CC_ONBOARDING_PROJECT_URL"]

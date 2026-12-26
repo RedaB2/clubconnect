@@ -37,6 +37,8 @@ The main button is never dimmed. A form lists its `AccountNeed`s in order. Tappi
 
 Removing someone, handing over a club, closing one and leaving a role all ask first. Attach the dialog to the button that opens it, because iPad points at whatever the dialog is attached to. In a list of people only the button acts, never the row.
 
+What someone can do about another person, such as report, block or remove them, is a card of `AccountTextAction`s at the end of that person’s profile. When something can’t be undone, the question says what is deleted and whether the other person is told. `BlockedNotice` takes the place of the message field and the Message button.
+
 ## Reminders
 
 A reminder is a card in the feed. It never covers navigation or tabs. The club leadership card lists every club that needs an answer, whichever club is selected.
@@ -59,3 +61,8 @@ The people and clubs are fictional. The iPhone is a 17e.
 | Dark mode | ![Six screens in dark mode](forms-dark.jpg) |
 | Accessibility text size | ![Six screens with very large text](forms-large-text.jpg) |
 | iPad | ![Four screens on iPad](forms-ipad.jpg) |
+| Report, block, unblock, a direct message’s menu, a conversation with someone blocked | ![Six blocking screens on iPhone](member-blocking.jpg) |
+| Leaving, removed members, a blocked member for an organizer, RSVP count and list | ![Six member screens on iPhone](member-leaving.jpg) |
+| The same in dark mode at the largest text size | ![Five member screens with very large text in dark mode](member-dark-large.jpg) |
+| The same on iPad | ![Four member screens on iPad](member-ipad.jpg) |
+| A vote that wasn’t saved, and a long club name on iPad Pro and iPad mini | ![Small fixes on iPhone and iPad](small-fixes.jpg) |

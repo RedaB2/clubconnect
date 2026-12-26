@@ -56,7 +56,15 @@ For the comparison of onboarding approaches and the pilot design decision, see [
 
 Open the **CampuSync** scheme in `CampuSync.xcodeproj` with Xcode 27.3. The deployment target is iOS 17. Use **Product → Test** with an iPhone or iPad simulator. The project uses Swift Package Manager. To regenerate the Xcode project after editing `project.yml`, use XcodeGen 2.49.0.
 
-The UI suite covers feed voting and posting, a text-only community chat, structured interest changes, shared profiles, e-board appointments and announcements, per-club push preferences, cross-club messaging, reusable member passes, admissions, and event cancellation in the sample community. The account-backed tests also cover an owner’s deletion flow, a transfer between two signed-in members, and returning to a shared event after club approval. Those tests require disposable fixtures. A simulator Debug build accepts a loopback fixture API via `CAMPUSYNC_LOCAL_API_URL`. The offline pass, recipient list, message delivery and [secondary screen](CampuSyncUITests/SecondaryScreenTests.swift) tests use the same setting with a [small stand-in service](CampuSyncUITests/LoopbackService.swift) that runs inside the test. Debug builds also accept `-CampuSyncLargeSample`, which adds several hundred fictional members to a new sample community, and `-CampuSyncCameraDenied`, which shows the pass scanner as it looks without camera access. [Onboarding fixtures](CampuSyncUITests/OnboardingTests.swift) · [Transfer fixtures](CampuSyncUITests/OwnershipTransferIntegrationTests.swift)
+The UI suite covers feed voting and posting, a text-only community chat, structured interest changes, shared profiles, e-board appointments and announcements, per-club push preferences, cross-club messaging, reusable member passes, admissions, and event cancellation in the sample community. The account-backed tests also cover an owner’s deletion flow, a transfer between two signed-in members, and returning to a shared event after club approval. Those tests need accounts, and skip without them. To include them, run the tests through `supabase/local/run.sh`, which gives them fictional accounts in a throwaway database on this Mac:
+
+```sh
+supabase/local/run.sh xcodebuild test -scheme CampuSync -destination 'platform=iOS Simulator,name=iPhone 17e' \
+  -only-testing:CampuSyncUITests/OnboardingTests -only-testing:CampuSyncUITests/OwnershipTransferIntegrationTests \
+  -only-testing:CampuSyncUITests/LeadershipTests/testOwnerReviewsAllOwnedClubsBeforeDeletingAccount
+```
+
+A simulator Debug build accepts a loopback fixture API via `CAMPUSYNC_LOCAL_API_URL`. The offline pass, recipient list, message delivery and [secondary screen](CampuSyncUITests/SecondaryScreenTests.swift) tests use the same setting with a [small stand-in service](CampuSyncUITests/LoopbackService.swift) that runs inside the test. Debug builds also accept `-CampuSyncLargeSample`, which adds several hundred fictional members to a new sample community, and `-CampuSyncCameraDenied`, which shows the pass scanner as it looks without camera access. [Onboarding fixtures](CampuSyncUITests/OnboardingTests.swift) · [Transfer fixtures](CampuSyncUITests/OwnershipTransferIntegrationTests.swift)
 
 The internal **MENASA Pilot** group is managed in [App Store Connect](https://appstoreconnect.apple.com/apps/6840182659/testflight). The [campus invitation](https://redab2.github.io/clubconnect/?club=menasa) opens the installed app. TestFlight enrollment is separate. The invitation page lives in `docs/` and is served from the `gh-pages` branch.
 
@@ -74,11 +82,21 @@ Existing clubs only recorded organizer flags. The ownership migration chooses an
 
 Versioned schema changes live in `supabase/migrations/`. The scripts in `supabase/tests/` run against a migrated database with an administrative PostgreSQL connection. They roll back their synthetic users, clubs, messages, and tickets.
 
+### Blocking, leaving and removing
+
+Someone’s profile ends with **Report profile** and **Block**. After blocking, the two people can’t send each other direct messages, and the person who blocked no longer sees the other in People, chats or the inbox. The other person isn’t told, and can still see the profile of whoever blocked them in clubs they share. Organizers keep seeing people they blocked, marked **Blocked**, so they can still manage the club. **Profile → Blocked people** lists everyone and unblocks them.
+
+A member leaves from the end of the club’s page. The owner has to hand the club over first. Admins can remove members and e-board members from their profile, and only the owner can remove an admin. A student who was removed can’t join again until an organizer chooses **Removed members → Let back in**. Alumni can send a new request instead. Leaving and being removed both delete that person’s RSVPs, votes and messages in the club, including direct messages for both sides. Reports keep their copy.
+
+### RSVPs
+
+The owner and admins see how many people have an RSVP and how many have checked in, in the event list and on the event’s page. The count on the page opens the list of names. Members and the e-board don’t see either.
+
 ### Reports and removed posts
 
-Members can report someone else's chat message, poll or announcement. People can delete their own chat messages. The owner, admins and e-board can delete any chat message, poll or announcement in their club. A deleted chat message leaves a note in its place without the original text. Polls and announcements disappear.
+Members can report a profile, a direct message they received, or someone else's chat message, poll or announcement. People can delete their own chat messages. The owner, admins and e-board can delete any chat message, poll or announcement in their club. A deleted chat message leaves a note in its place without the original text. Polls and announcements disappear.
 
-Reports are stored in `club_private.content_reports`, which app accounts can't read. Each row has a copy of the reported text, so it stays readable after the post is deleted. One person can report a post once. In the Supabase dashboard, open **Table Editor**, choose the `club_private` schema and open `content_reports`, or run this in the SQL editor:
+Reports are stored in `club_private.content_reports`, which app accounts can't read. Each row has a copy of the reported text, so it stays readable after the post is deleted. A reported profile includes the photo in `photo`. One person can report a post once, and a profile again only after it changes. In the Supabase dashboard, open **Table Editor**, choose the `club_private` schema and open `content_reports`, or run this in the SQL editor:
 
 ```sql
 select r.reported_at, c.name as club, r.kind, r.content, a.name as author, m.name as reported_by, r.post_id
@@ -89,7 +107,7 @@ left join club_private.members m on m.club_id=r.club_id and m.id=r.reporter
 order by r.reported_at desc;
 ```
 
-Nothing sends an alert when a report arrives, so check the table regularly or add a Supabase Database Webhook on it. To take down a reported post yourself, delete its row from `polls` or `announcements`. For a chat message, run `update club_private.community_messages set removed_by='board', body='Removed by the board' where id='…'`.
+Nothing sends an alert when a report arrives, so check the table regularly or add a Supabase Database Webhook on it. To take down a reported post yourself, delete its row from `polls` or `announcements`. A reported direct message has kind `direct` and a profile has kind `profile`, with the member’s ID in `post_id`. For a chat message, run `update club_private.community_messages set removed_by='board', body='Removed by the board' where id='…'`.
 
 ## Artwork
 

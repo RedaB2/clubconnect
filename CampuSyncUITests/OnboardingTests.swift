@@ -44,7 +44,7 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Join your club."].waitForExistence(timeout: 8))
     }
 
-    // Hosted smoke checks use short-lived, mail-free fixture credentials supplied by the test runner.
+    // These use the fictional accounts that supabase/local/run.sh supplies through the test runner.
     func testVerifiedCampusProfileAndReturningMember() throws {
         let fixture = try hostedFixture("CAMPUS")
         let app = welcome()
@@ -158,7 +158,9 @@ final class OnboardingTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Clubs"].waitForExistence(timeout: 12))
-        XCTAssertFalse(app.buttons["RSVP"].exists)
+        // Home already offers an RSVP for the first club's event. The other club's stays hidden until it approves.
+        XCTAssertTrue(app.staticTexts["First club welcome"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts[title].exists)
         app.tabBars.buttons["Clubs"].tap()
         try await decideFixture(clubID: secondID, reviewer: reviewer, approve: true)
         app.buttons["Refresh memberships"].tap()
@@ -247,7 +249,7 @@ final class OnboardingTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         guard let email = env["CC_ONBOARDING_" + role + "_EMAIL"],
               let code = env["CC_ONBOARDING_" + role + "_CODE"] else {
-            throw XCTSkip("A disposable hosted onboarding fixture is required.")
+            throw XCTSkip("Run this through supabase/local/run.sh, which supplies the accounts.")
         }
         return (email, code)
     }
