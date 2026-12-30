@@ -28,6 +28,25 @@ final class CommunityFeedTests: XCTestCase {
         add(image)
     }
 
+    func testHomeLogoFitsBetweenClubAndActions() {
+        let app = sample(extraArguments: ["-CampuSyncDarkAppearance"])
+        let bar = app.navigationBars.firstMatch
+        let logo = bar.staticTexts["home-logo"]
+        XCTAssertTrue(logo.waitForExistence(timeout: 5), bar.debugDescription)
+        XCTAssertEqual(logo.label, "Home")
+        XCTAssertEqual(logo.frame.midX, bar.frame.midX, accuracy: 1)
+        XCTAssertGreaterThan(logo.frame.width, logo.frame.height)
+        XCTAssertTrue(bar.frame.contains(logo.frame))
+        for control in [app.buttons["Switch club, MENASA"], app.buttons["home-member-pass"], app.buttons["create-post"]] {
+            XCTAssertTrue(control.isHittable)
+            XCTAssertFalse(logo.frame.intersects(control.frame))
+        }
+        capture("Home with launch logo in dark mode")
+        app.buttons["community-about"].tap()
+        XCTAssertTrue(app.navigationBars["About"].waitForExistence(timeout: 5))
+        XCTAssertFalse(logo.exists)
+    }
+
     func testHomeAndVotingAtLargestTextSize() throws {
         let app = sample(extraArguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         capture("Home at largest text size")

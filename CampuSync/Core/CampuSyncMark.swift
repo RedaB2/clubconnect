@@ -42,8 +42,10 @@ enum CampuSyncLettering {
         return path
     }()
 
-    static let tail: CGPath = {
+    static let sync: CGPath = {
         let path = CGMutablePath()
+        path.addPath(s)
+
         path.move(to: .init(x: 110, y: 56))
         path.addLine(to: .init(x: 127, y: 56))
         path.addLine(to: .init(x: 137, y: 83))
@@ -89,20 +91,24 @@ enum CampuSyncLettering {
 }
 
 struct CampuSyncMark: View {
+    enum Variant { case monogram, launch }
+
+    var variant: Variant = .monogram
     var initial = BrandTheme.application.ink
     var sync = BrandTheme.application.accent
 
     var body: some View {
+        let bounds = variant == .launch ? CampuSyncLettering.fullBounds : CampuSyncLettering.monogramBounds
+        let syncPath = variant == .launch ? CampuSyncLettering.sync : CampuSyncLettering.s
         Canvas { context, size in
-            let bounds = CampuSyncLettering.monogramBounds
-            let side = min(size.width, size.height)
-            context.translateBy(x: (size.width - side) / 2, y: (size.height - side) / 2)
-            context.scaleBy(x: side / bounds.width, y: side / bounds.height)
-            context.translateBy(x: -bounds.minX, y: -bounds.minY)
+            let scale = min(size.width / bounds.width, size.height / bounds.height)
+            context.translateBy(x: size.width / 2, y: size.height / 2)
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: -bounds.midX, y: -bounds.midY)
             context.fill(Path(CampuSyncLettering.initial), with: .color(initial))
-            context.fill(Path(CampuSyncLettering.s), with: .color(sync))
+            context.fill(Path(syncPath), with: .color(sync))
         }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
+        .aspectRatio(bounds.width / bounds.height, contentMode: .fit)
+        .accessibilityHidden(variant == .monogram)
     }
 }
