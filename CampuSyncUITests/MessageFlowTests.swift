@@ -84,6 +84,46 @@ final class MessageFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Switch club, Campus Cinema"].waitForExistence(timeout: 5))
     }
 
+    func testBackFromProfileMessageRestoresProfileDirectoryAndTabs() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone)
+        let app = openSample()
+        app.tabBars.buttons["People"].tap()
+        let yasmin = app.buttons["recommendation-demo-yasmin"]
+        let profile = app.navigationBars["Member profile"]
+
+        func readMessageAndReturnToProfile() {
+            let message = app.buttons["Message"]
+            app.reveal(message)
+            message.tap()
+            XCTAssertTrue(app.message("Yasmin Mansour, Welcome!").waitForExistence(timeout: 5))
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(profile.waitForExistence(timeout: 5), app.debugDescription)
+            XCTAssertTrue(app.staticTexts["Yasmin Mansour"].firstMatch.exists)
+            XCTAssertTrue(app.tabBars.buttons["People"].waitForExistence(timeout: 5))
+        }
+
+        // Reopen both from the same profile and after leaving it.
+        XCTAssertTrue(yasmin.waitForExistence(timeout: 5))
+        yasmin.tap()
+        readMessageAndReturnToProfile()
+        readMessageAndReturnToProfile()
+        app.returnToPeople()
+        XCTAssertTrue(yasmin.waitForExistence(timeout: 5))
+        yasmin.tap()
+        readMessageAndReturnToProfile()
+        app.returnToPeople()
+
+        XCTAssertTrue(app.navigationBars["People"].waitForExistence(timeout: 5))
+        let lina = app.buttons["member-demo-lina"]
+        app.reveal(lina)
+        lina.tap()
+        XCTAssertTrue(profile.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Lina Khoury"].firstMatch.exists)
+        XCTAssertTrue(app.tabBars.buttons["Messages"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Messages"].tap()
+        XCTAssertTrue(app.buttons["New message"].waitForExistence(timeout: 5))
+    }
+
     func testDirectorySearchMatchesInterests() {
         let app = openSample()
         app.buttons["People"].firstMatch.tap()
