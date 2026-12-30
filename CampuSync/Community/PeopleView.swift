@@ -94,13 +94,18 @@ struct PeopleView: View {
             }
         } detail: {
             if let selectedID, let member = store.members.first(where: { $0.id == selectedID }) {
-                MemberProfile(member: member) {
-                    if member.id != store.me.id {
-                        MessageMemberButton(member: member)
+                // Push conversations above the profile. Replacing the collapsed split detail
+                // instead skips the profile on Back and leaves the directory without its tabs.
+                NavigationStack {
+                    MemberProfile(member: member) {
+                        if member.id != store.me.id {
+                            MessageMemberButton(member: member)
+                        }
                     }
+                    .navigationTitle("Member profile")
+                    .navigationBarTitleDisplayMode(.inline)
                 }
-                .navigationTitle("Member profile")
-                .navigationBarTitleDisplayMode(.inline)
+                .id(member.id)
             } else {
                 ContentUnavailableView("Member profiles", systemImage: "person.crop.rectangle.stack", description: Text("Choose someone from the directory."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
