@@ -63,12 +63,9 @@ private final class AnimatedWordmark: UIView, CAAnimationDelegate {
         mark.bounds = CGRect(origin: .zero, size: lettering.size)
         mark.anchorPoint = CGPoint(x: (focus.x - lettering.minX) / lettering.width,
                                    y: (focus.y - lettering.minY) / lettering.height)
-        let syncPath = CGMutablePath()
-        syncPath.addPath(CampuSyncLettering.s)
-        syncPath.addPath(CampuSyncLettering.tail)
         var origin = CGAffineTransform(translationX: -lettering.minX, y: -lettering.minY)
         initial.path = CampuSyncLettering.initial.copy(using: &origin)
-        sync.path = syncPath.copy(using: &origin)
+        sync.path = CampuSyncLettering.sync.copy(using: &origin)
         for shape in [initial, sync] {
             shape.frame = mark.bounds
             mark.addSublayer(shape)

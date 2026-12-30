@@ -39,6 +39,14 @@ struct CommunityHome: View {
                 .navigationTitle("Home").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { ActiveClubMenu(nameWidth: clubNameWidth) }
+                    ToolbarItem(placement: .principal) {
+                        CampuSyncMark(variant: .launch)
+                            .frame(height: 28)
+                            .accessibilityElement()
+                            .accessibilityLabel("Home")
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("home-logo")
+                    }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button("Member pass", systemImage: "qrcode") { sheet = .pass }
                             .accessibilityIdentifier("home-member-pass")
